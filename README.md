@@ -4,6 +4,8 @@
 >
 > 面向企业后台与 AI 流式聊天的模块化 Vue 3 框架：**薄纯 TS 内核 + 原生 Vue 3 组合层 + 零 Tailwind 运行时依赖的可换皮组件**。
 
+[![npm version](https://img.shields.io/npm/v/koto-ui.svg)](https://www.npmjs.com/package/koto-ui)
+[![CI](https://github.com/AlexMeiko/koto-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexMeiko/koto-ui/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
 ## 设计理念
