@@ -1,0 +1,126 @@
+{
+  "name": "koto-ui",
+  "version": "0.1.0",
+  "description": "A modular, zero-invasion Vue 3 + TypeScript UI, Markdown & AI Streaming Chat framework. Headless TS core with skinnable CSS-variable components.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": {
+    "name": "guwolf",
+    "url": "https://github.com/AlexMeiko"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AlexMeiko/koto-ui.git"
+  },
+  "homepage": "https://github.com/AlexMeiko/koto-ui#readme",
+  "bugs": {
+    "url": "https://github.com/AlexMeiko/koto-ui/issues"
+  },
+  "keywords": [
+    "vue",
+    "vue3",
+    "typescript",
+    "ui-framework",
+    "ai-chat",
+    "sse",
+    "streaming",
+    "markdown",
+    "shiki",
+    "katex",
+    "headless",
+    "admin"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./chat": {
+      "types": "./dist/chat/index.d.ts",
+      "import": "./dist/chat/index.js"
+    },
+    "./markdown": {
+      "types": "./dist/markdown/index.d.ts",
+      "import": "./dist/markdown/index.js"
+    },
+    "./theme": {
+      "types": "./dist/theme/index.d.ts",
+      "import": "./dist/theme/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js"
+    },
+    "./resolver": {
+      "types": "./dist/resolver.d.ts",
+      "import": "./dist/resolver.js"
+    },
+    "./style.css": "./dist/style.css",
+    "./theme.css": "./dist/theme.css",
+    "./reset.css": "./dist/reset.css",
+    "./global": {
+      "types": "./dist/global.d.ts"
+    }
+  },
+  "scripts": {
+    "dev": "vite --config vite.playground.config.ts",
+    "build": "vue-tsc --noEmit && vite build && node scripts/copy-css.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "pnpm run test && pnpm run build"
+  },
+  "peerDependencies": {
+    "vue": "^3.4.0",
+    "dompurify": "^3.0.0",
+    "katex": "^0.16.0",
+    "lucide-vue-next": "^0.400.0",
+    "markdown-it": "^14.0.0",
+    "shiki": "^3.0.0 || ^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "dompurify": { "optional": true },
+    "katex": { "optional": true },
+    "lucide-vue-next": { "optional": true },
+    "markdown-it": { "optional": true },
+    "shiki": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/dompurify": "^3.2.0",
+    "@types/katex": "^0.16.7",
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^22.13.10",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.4.6",
+    "dompurify": "^3.2.4",
+    "happy-dom": "^17.4.4",
+    "katex": "^0.19.1",
+    "lucide-vue-next": "^0.479.0",
+    "markdown-it": "^14.1.0",
+    "shiki": "^4.8.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vite-plugin-dts": "^4.5.3",
+    "vitest": "^3.0.9",
+    "vue": "^3.5.13",
+    "vue-tsc": "^2.2.8"
+  }
+}

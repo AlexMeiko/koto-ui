@@ -1,0 +1,191 @@
+/* koto-ui Markdown、Shiki 双主题代码块、KaTeX 公式与 Mermaid 隔离样式 */
+.koto-prose {
+  font-size: 0.92rem;
+  line-height: 1.72;
+  color: var(--koto-text, #3f3f46);
+  word-break: break-word;
+}
+
+.koto-prose > :first-child { margin-top: 0; }
+.koto-prose > :last-child { margin-bottom: 0; }
+
+.koto-prose h1,
+.koto-prose h2,
+.koto-prose h3,
+.koto-prose h4 {
+  color: var(--koto-ink, #18181b);
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 1.15em 0 0.5em;
+}
+.koto-prose h1 { font-size: 1.4em; }
+.koto-prose h2 { font-size: 1.2em; padding-bottom: 0.25em; border-bottom: 1px solid var(--koto-border-soft, #efeff1); }
+.koto-prose h3 { font-size: 1.06em; }
+
+.koto-prose p { margin: 0.6em 0; }
+.koto-prose ul,
+.koto-prose ol { margin: 0.6em 0; padding-left: 1.5em; }
+.koto-prose li { margin: 0.22em 0; }
+.koto-prose a { color: var(--koto-accent-text, #2b52c7); text-decoration: underline; text-underline-offset: 2px; }
+
+.koto-prose blockquote {
+  margin: 0.75em 0;
+  padding: 0.35em 0.9em;
+  border-left: 3px solid var(--koto-accent-border, #c7d2fe);
+  background: var(--koto-soft, #fafafa);
+  color: var(--koto-muted, #71717a);
+  border-radius: 0 6px 6px 0;
+}
+
+.koto-prose img {
+  max-width: 100%;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+
+.koto-prose :not(pre) > code {
+  font-family: var(--koto-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 0.85em;
+  padding: 0.14em 0.4em;
+  border-radius: 4px;
+  background: var(--koto-inline-code-bg, #f4f4f5);
+  color: var(--koto-inline-code-fg, #18181b);
+}
+
+.koto-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 0.75em 0;
+  border: 1px solid var(--koto-border, #e4e4e7);
+  border-radius: 8px;
+}
+.koto-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+.koto-prose th,
+.koto-prose td {
+  padding: 0.48rem 0.75rem;
+  border-bottom: 1px solid var(--koto-border-soft, #efeff1);
+  text-align: left;
+}
+.koto-prose th {
+  background: var(--koto-th-bg, #f9fafb);
+  font-weight: 600;
+  color: var(--koto-ink, #18181b);
+}
+.koto-prose tr:last-child td { border-bottom: 0; }
+
+/* Shiki 双主题代码块 */
+.koto-code-block-wrap {
+  margin: 0.75em 0;
+  border: 1px solid var(--koto-border, #e4e4e7);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--koto-code-bg, #f8fafc);
+}
+
+.koto-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.32rem 0.75rem;
+  border-bottom: 1px solid var(--koto-border-soft, #efeff1);
+  background: var(--koto-subtle, #f4f4f5);
+  font-size: 0.72rem;
+  color: var(--koto-muted, #71717a);
+}
+
+.koto-code-lang {
+  font-family: var(--koto-mono, ui-monospace, monospace);
+  text-transform: lowercase;
+}
+
+.koto-code-copy {
+  border: 1px solid var(--koto-border, #e4e4e7);
+  background: var(--koto-surface, #ffffff);
+  color: var(--koto-text, #3f3f46);
+  border-radius: 5px;
+  padding: 0.14rem 0.5rem;
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.koto-code-copy:hover { background: var(--koto-accent-bg, #eef2ff); color: var(--koto-accent-text, #2b52c7); }
+.koto-code-copy[data-copied="1"] { color: var(--koto-success, #059669); border-color: var(--koto-success-border, #a7f3d0); }
+
+.koto-shiki-pre {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  overflow-x: auto;
+  background: transparent !important;
+  font-family: var(--koto-mono, ui-monospace, monospace);
+  font-size: 0.82rem;
+  line-height: 1.58;
+}
+.koto-shiki-pre code {
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+}
+
+html[data-koto-theme="dark"] .koto-shiki-pre span,
+html[data-theme="dark"] .koto-shiki-pre span,
+html.dark .koto-shiki-pre span {
+  color: var(--shiki-dark) !important;
+  font-style: var(--shiki-dark-font-style) !important;
+  font-weight: var(--shiki-dark-font-weight) !important;
+}
+
+/* KaTeX 公式块 */
+.koto-math-block {
+  margin: 0.75em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  text-align: center;
+}
+.koto-math-inline {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* Mermaid 容器 */
+.koto-mermaid {
+  margin: 0.85em 0;
+  padding: 0.75rem;
+  border: 1px solid var(--koto-border, #e4e4e7);
+  border-radius: 8px;
+  background: var(--koto-surface, #ffffff);
+  overflow-x: auto;
+  text-align: center;
+}
+.koto-mermaid svg { max-width: 100%; height: auto; }
+
+/* 可点击文件引用 */
+.koto-file-link,
+.koto-file-code {
+  cursor: pointer;
+  color: var(--koto-accent-text, #2b52c7);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 2px;
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  font: inherit;
+}
+.koto-file-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--koto-border, #e4e4e7);
+  border-radius: 5px;
+  background: var(--koto-accent-bg, #eef2ff);
+  color: var(--koto-accent-text, #2b52c7);
+  font-family: var(--koto-mono, monospace);
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+}

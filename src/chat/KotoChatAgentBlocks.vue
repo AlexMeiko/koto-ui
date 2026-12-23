@@ -1,0 +1,176 @@
+<script setup lang="ts">
+import { nextTick, ref, watch } from 'vue'
+import { AlertTriangle, Check, ChevronRight, Loader2, Plug, Wrench } from 'lucide-vue-next'
+import { formatDuration, formatPrettyJson } from '../core/format'
+import KotoMarkdownView, { type MarkdownFileRef } from '../markdown/KotoMarkdownView.vue'
+import type { MermaidConfig } from '../markdown/mermaid'
+import type { RenderBlock } from './types'
+
+const props = withDefaults(
+  defineProps<{
+    blocks: RenderBlock[]
+    live?: boolean
+    fileRefs?: MarkdownFileRef[]
+    mermaidConfig?: MermaidConfig
+    linkInterceptor?: (href: string, anchor: HTMLAnchorElement, ev: MouseEvent) => boolean | void
+    thinkingLabel?: string
+    thoughtLabel?: string
+  }>(),
+  {
+    live: false,
+    fileRefs: () => [],
+    mermaidConfig: undefined,
+    linkInterceptor: undefined,
+    thinkingLabel: '正在思考…',
+    thoughtLabel: '思考过程',
+  },
+)
+
+const emit = defineEmits<{
+  'open-file': [item: MarkdownFileRef]
+  'tool-click': [block: RenderBlock]
+}>()
+
+const expandedTools = ref<Record<string, boolean>>({})
+const expandedReasoning = ref<Record<string, boolean>>({})
+const manualReasoningToggle = ref<Record<string, boolean>>({})
+const reasoningRefs = new Map<string, HTMLElement>()
+
+function setReasoningEl(key: string, el: unknown) {
+  if (el instanceof HTMLElement) reasoningRefs.set(key, el)
+  else reasoningRefs.delete(key)
+}
+
+function isReasoningOpen(blk: RenderBlock): boolean {
+  if (blk.key in expandedReasoning.value) return expandedReasoning.value[blk.key]
+  return Boolean(blk.streaming)
+}
+
+function toggleReasoning(blk: RenderBlock) {
+  manualReasoningToggle.value[blk.key] = true
+  expandedReasoning.value[blk.key] = !isReasoningOpen(blk)
+}
+
+function toggleTool(blk: RenderBlock) {
+  expandedTools.value[blk.key] = !expandedTools.value[blk.key]
+  emit('tool-click', blk)
+}
+
+// 流式思考自动吸底 & 思考结束后自动折叠（尊重用户手动切换）
+watch(
+  () =>
+    props.live
+      ? props.blocks.map((b) => (b.kind === 'reasoning' ? `${b.key}:${b.streaming}:${b.text?.length || 0}` : '')).join('|')
+      : '',
+  () => {
+    if (!props.live) return
+    for (const b of props.blocks) {
+      if (b.kind === 'reasoning' && !b.streaming && !manualReasoningToggle.value[b.key]) {
+        expandedReasoning.value[b.key] = false
+      }
+    }
+    void nextTick(() => {
+      for (const b of props.blocks) {
+        if (b.kind === 'reasoning' && b.streaming) {
+          const el = reasoningRefs.get(b.key)
+          if (el) el.scrollTop = el.scrollHeight
+        }
+      }
+    })
+  },
+)
+</script>
+
+<template>
+  <div class="koto-agent-blocks">
+    <template v-for="blk in blocks" :key="blk.key">
+      <!-- 思考过程块 -->
+      <div v-if="blk.kind === 'reasoning'" class="koto-agent-reasoning">
+        <button
+          type="button"
+          class="koto-agent-reasoning-toggle"
+          @click="toggleReasoning(blk)"
+        >
+          <ChevronRight
+            class="koto-icon-sm koto-chevron"
+            :class="{ 'is-open': isReasoningOpen(blk) }"
+          />
+          <span>{{ blk.streaming ? thinkingLabel : thoughtLabel }}</span>
+          <span v-if="blk.streaming" class="koto-pulse-dot" />
+        </button>
+        <div
+          v-if="isReasoningOpen(blk)"
+          :ref="(el) => setReasoningEl(blk.key, el)"
+          class="koto-agent-reasoning-box"
+        >
+          <div class="koto-agent-reasoning-text">{{ blk.text }}</div>
+        </div>
+      </div>
+
+      <!-- 工具调用卡片 -->
+      <div v-else-if="blk.kind === 'tool'" class="koto-agent-tool">
+        <button
+          type="button"
+          class="koto-agent-tool-head"
+          @click="toggleTool(blk)"
+        >
+          <ChevronRight
+            class="koto-icon-sm koto-chevron koto-muted"
+            :class="{ 'is-open': expandedTools[blk.key] }"
+          />
+          <Loader2 v-if="blk.running" class="koto-icon-sm koto-spin koto-accent" />
+          <AlertTriangle v-else-if="blk.ok === false" class="koto-icon-sm koto-danger" />
+          <Check v-else class="koto-icon-sm koto-success" />
+          <Plug v-if="(blk.name || '').startsWith('mcp__')" class="koto-icon-xs koto-accent" />
+          <Wrench v-else class="koto-icon-xs koto-faint" />
+          <span class="koto-agent-tool-name">{{ blk.name || blk.label }}</span>
+          <span v-if="blk.label && blk.name && blk.label !== blk.name" class="koto-agent-tool-label">
+            {{ blk.label }}
+          </span>
+          <span v-if="!expandedTools[blk.key] && blk.args" class="koto-agent-tool-args-preview">
+            {{ blk.args }}
+          </span>
+          <slot name="tool-extra" :block="blk" />
+          <span v-if="blk.duration_ms !== undefined && blk.duration_ms !== null" class="koto-agent-tool-dur">
+            {{ formatDuration(blk.duration_ms) }}
+          </span>
+        </button>
+
+        <div v-if="blk.progress_lines?.length" class="koto-agent-tool-progress">
+          <div v-for="(pline, pIdx) in blk.progress_lines" :key="pIdx" class="koto-truncate">
+            ▸ {{ pline }}
+          </div>
+        </div>
+
+        <div v-if="expandedTools[blk.key]" class="koto-agent-tool-detail">
+          <div v-if="blk.args" class="koto-agent-tool-section">
+            <div class="koto-agent-tool-sec-label">参数</div>
+            <pre class="koto-agent-tool-pre">{{ formatPrettyJson(blk.args) }}</pre>
+          </div>
+          <div v-if="blk.output" class="koto-agent-tool-section">
+            <div class="koto-agent-tool-sec-label" :class="{ 'koto-danger': blk.ok === false }">
+              {{ blk.ok === false ? '错误输出' : '返回结果' }}
+            </div>
+            <pre class="koto-agent-tool-pre" :class="{ 'is-error': blk.ok === false }">{{ blk.output }}</pre>
+          </div>
+          <div v-if="!blk.args && !blk.output" class="koto-faint">
+            {{ blk.running ? '正在执行工具，等待返回结果…' : '未保存参数与返回明细' }}
+          </div>
+        </div>
+      </div>
+
+      <!-- 正文 Markdown -->
+      <div v-else-if="blk.kind === 'text' && blk.text" class="koto-agent-text">
+        <slot name="text" :block="blk">
+          <KotoMarkdownView
+            :content="blk.text"
+            :file-refs="fileRefs"
+            :mermaid-config="mermaidConfig"
+            :link-interceptor="linkInterceptor"
+            @open-file="emit('open-file', $event)"
+          />
+        </slot>
+      </div>
+    </template>
+  </div>
+</template>

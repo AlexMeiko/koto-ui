@@ -1,0 +1,46 @@
+/*
+ * koto-ui 可选全局基础 Reset（仅用于独立新建的应用如开源 OA；
+ * 嵌入已有样式框架如 Element Plus / guchat 时请勿引入本文件，只引 koto-ui/style.css 即可）
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: calc(16px * var(--koto-scale, 1));
+  font-family: var(--koto-font, system-ui, sans-serif);
+  color: var(--koto-text, #3f3f46);
+  background-color: var(--koto-canvas, #ffffff);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-koto-theme="dark"],
+html[data-theme="dark"],
+html.dark {
+  color-scheme: dark;
+}
+
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--koto-font, system-ui, sans-serif);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--koto-text, #3f3f46);
+  background-color: var(--koto-canvas, #ffffff);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: var(--koto-accent-bg, #eef2ff);
+  color: var(--koto-ink, #18181b);
+}

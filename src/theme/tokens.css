@@ -1,0 +1,149 @@
+/* koto-ui 默认设计令牌（仅声明 --koto-* CSS 变量，零全局标签重置，绝不污染宿主样式） */
+:root {
+  --koto-scale: 1;
+  --koto-canvas: #ffffff;
+  --koto-bg: #fafafb;
+  --koto-sidebar: #f4f5f7;
+  --koto-sidebar-hover: #e9ebf0;
+  --koto-sidebar-active-bg: #ffffff;
+  --koto-sidebar-active-border: #dfe3eb;
+  --koto-topbar: rgba(255, 255, 255, 0.94);
+  --koto-surface: #ffffff;
+  --koto-subtle: #f4f4f5;
+  --koto-soft: #fafafa;
+  --koto-border: #e4e4e7;
+  --koto-border-soft: #efeff1;
+  --koto-border-strong: #d4d4d8;
+
+  --koto-ink: #18181b;
+  --koto-body: #27272a;
+  --koto-text: #3f3f46;
+  --koto-muted: #71717a;
+  --koto-faint: #a1a1aa;
+
+  --koto-code-bg: #f8fafc;
+  --koto-inline-code-bg: #f4f4f5;
+  --koto-inline-code-fg: #18181b;
+  --koto-th-bg: #f9fafb;
+
+  --koto-accent: #3f6ce8;
+  --koto-accent-hover: #2e57cc;
+  --koto-accent-bg: #eef2ff;
+  --koto-accent-border: #c7d2fe;
+  --koto-accent-text: #2b52c7;
+
+  --koto-info: #0284c7;
+  --koto-info-bg: rgba(14, 165, 233, 0.14);
+
+  --koto-success: #059669;
+  --koto-success-bg: #ecfdf5;
+  --koto-success-border: #a7f3d0;
+
+  --koto-warning: #b45309;
+  --koto-warning-bg: #fffbeb;
+  --koto-warning-border: #fde68a;
+
+  --koto-danger: #e11d48;
+  --koto-danger-bg: #fef2f2;
+  --koto-danger-border: #fecdd3;
+  --koto-danger-text: #9f1239;
+
+  --koto-chat-bubble-self: #dceaff;
+  --koto-chat-bubble-self-text: #18181b;
+  --koto-chat-bubble-agent: #f4f4f5;
+
+  --koto-av-agent-bg: #d7efe6;
+  --koto-av-agent-fg: #117a5b;
+  --koto-av-tone-0-bg: #eaf3ff;
+  --koto-av-tone-0-fg: #2563c4;
+  --koto-av-tone-1-bg: #e3f4e8;
+  --koto-av-tone-1-fg: #1f6b47;
+  --koto-av-tone-2-bg: #fdf1e4;
+  --koto-av-tone-2-fg: #9a5a12;
+  --koto-av-tone-3-bg: #e6f7f5;
+  --koto-av-tone-3-fg: #0f766e;
+  --koto-av-tone-4-bg: #f3e8ff;
+  --koto-av-tone-4-fg: #6d28d9;
+
+  --koto-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --koto-shadow-inset: 0 2px 12px rgba(15, 23, 42, 0.045);
+  --koto-shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.14);
+  --koto-shadow-card: 0 20px 50px -12px rgba(15, 23, 42, 0.12), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --koto-radius: 8px;
+  --koto-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --koto-mono: "JetBrains Mono", "Fira Code", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* 自动响应 koto 自身暗色、通用 data-theme="dark" 以及 Element Plus / Tailwind 的 html.dark */
+html[data-koto-theme="dark"],
+html[data-theme="dark"],
+html.dark {
+  --koto-canvas: #0f1014;
+  --koto-bg: #0b0c10;
+  --koto-sidebar: #111217;
+  --koto-sidebar-hover: #1d1f27;
+  --koto-sidebar-active-bg: #1b2230;
+  --koto-sidebar-active-border: #2d3648;
+  --koto-topbar: rgba(15, 16, 20, 0.94);
+  --koto-surface: #181a21;
+  --koto-subtle: #1a1c22;
+  --koto-soft: #14151a;
+  --koto-border: #23252f;
+  --koto-border-soft: #1c1e26;
+  --koto-border-strong: #323542;
+
+  --koto-ink: #eceef2;
+  --koto-body: #eceef2;
+  --koto-text: #d4d8e2;
+  --koto-muted: #9ca3af;
+  --koto-faint: #6b7280;
+
+  --koto-code-bg: #14161c;
+  --koto-inline-code-bg: #22252f;
+  --koto-inline-code-fg: #e2e8f0;
+  --koto-th-bg: #1a1c22;
+
+  --koto-accent: #3b82f6;
+  --koto-accent-hover: #60a5fa;
+  --koto-accent-bg: rgba(59, 130, 246, 0.16);
+  --koto-accent-border: rgba(59, 130, 246, 0.36);
+  --koto-accent-text: #60a5fa;
+
+  --koto-info: #38bdf8;
+  --koto-info-bg: rgba(56, 189, 248, 0.16);
+
+  --koto-success: #34d399;
+  --koto-success-bg: rgba(16, 185, 129, 0.14);
+  --koto-success-border: rgba(16, 185, 129, 0.34);
+
+  --koto-warning: #fbbf24;
+  --koto-warning-bg: rgba(245, 158, 11, 0.16);
+  --koto-warning-border: rgba(245, 158, 11, 0.36);
+
+  --koto-danger: #fb7185;
+  --koto-danger-bg: rgba(244, 63, 94, 0.12);
+  --koto-danger-border: rgba(244, 63, 94, 0.32);
+  --koto-danger-text: #fda4af;
+
+  --koto-chat-bubble-self: #1e2d47;
+  --koto-chat-bubble-self-text: #eceef2;
+  --koto-chat-bubble-agent: #1a1d26;
+
+  --koto-av-agent-bg: #14332a;
+  --koto-av-agent-fg: #5eead4;
+  --koto-av-tone-0-bg: #1b2b44;
+  --koto-av-tone-0-fg: #93c5fd;
+  --koto-av-tone-1-bg: #193329;
+  --koto-av-tone-1-fg: #6ee7b7;
+  --koto-av-tone-2-bg: #382716;
+  --koto-av-tone-2-fg: #fcd34d;
+  --koto-av-tone-3-bg: #133333;
+  --koto-av-tone-3-fg: #5eead4;
+  --koto-av-tone-4-bg: #2c1f3d;
+  --koto-av-tone-4-fg: #d8b4fe;
+
+  --koto-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  --koto-shadow-inset: 0 4px 24px rgba(0, 0, 0, 0.42);
+  --koto-shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --koto-shadow-card: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
