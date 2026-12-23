@@ -25,6 +25,8 @@ export const PARTIAL_TABLE_SEP = /^\|[\|\s:\-]*$/
 const INCOMPLETE_TRAILING_MARKER = /^ {0,3}(?:\d{1,9}|[-*+]|>|\[|=+|-+)[ \t]*$/
 const MAYBE_REF_DEF_START = /^(?: {0,3}(?:>[ \t]?|(?:[-*+]|\d{1,9}[.)])[ \t]+))* {0,3}\[/
 const TABLE_SEP_CHARS_ONLY = /^[\s|:\-]+$/
+const TABLE_SEP_CELL_COMPLETE = /^:?-{1,}:?$/
+const TABLE_SEP_CELL_PARTIAL = /^(?:|:?-{0,}:?)$/
 const SETEXT_DELTA_ONLY = /^[-= \t\r]*$/
 
 const HTML_BLOCK_TAGS = new Set([
@@ -56,6 +58,7 @@ export interface StreamScanState {
   prevBlank: boolean
   prevBlockClosed: boolean
   prevTableLine: boolean
+  tableHeaderCols: number
   listIndent: number
   fence: FenceState | null
   mathCloseMarker: '$$' | '\\]' | null
@@ -84,6 +87,68 @@ export interface StreamScanSnapshot {
 
 export function stripTrailingCR(line: string): string {
   return line.endsWith('\r') ? line.slice(0, -1) : line
+}
+
+/**
+ * 按 GFM 表格规则拆分列：正确剥离首尾可选未转义 `|`，并保留单元格内转义 `\|`。
+ */
+export function splitTableColumns(line: string): string[] {
+  const trimmed = stripTrailingCR(line).trim()
+  if (!trimmed) return []
+  let start = 0
+  let end = trimmed.length
+  if (trimmed[0] === '|') start = 1
+  if (end > start && trimmed[end - 1] === '|') {
+    let backslashes = 0
+    for (let i = end - 2; i >= start && trimmed[i] === '\\'; i -= 1) {
+      backslashes += 1
+    }
+    if (backslashes % 2 === 0) {
+      end -= 1
+    }
+  }
+  if (start >= end) return []
+  const body = trimmed.slice(start, end)
+  const cols: string[] = []
+  let cell = ''
+  let backslashes = 0
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i]
+    if (ch === '|' && backslashes % 2 === 0) {
+      cols.push(cell.trim())
+      cell = ''
+      backslashes = 0
+      continue
+    }
+    cell += ch
+    backslashes = ch === '\\' ? backslashes + 1 : 0
+  }
+  cols.push(cell.trim())
+  return cols
+}
+
+/**
+ * 判断分隔行是否已完整且列数与表头一致（严格对齐 markdown-it GFM 表格规则）。
+ */
+export function isCompleteTableSepLine(line: string, expectedCols?: number): boolean {
+  const trimmed = stripTrailingCR(line).trim()
+  if (!trimmed || !trimmed.includes('|') || !TABLE_SEP_LINE.test(trimmed)) return false
+  const cols = splitTableColumns(trimmed)
+  if (cols.length === 0) return false
+  if (expectedCols !== undefined && cols.length !== expectedCols) return false
+  return cols.every((c) => TABLE_SEP_CELL_COMPLETE.test(c))
+}
+
+/**
+ * 判断分隔行是否处于合法的流式输入中间态（列数 <= 表头列数，已输入单元格均为合法分隔符或空白）。
+ */
+export function isPartialTableSepLine(line: string, expectedCols: number): boolean {
+  const trimmed = stripTrailingCR(line).trim()
+  if (trimmed === '') return true
+  if (!/^\|?[\|\s:\-]*$/.test(trimmed)) return false
+  const cols = splitTableColumns(trimmed)
+  if (cols.length > expectedCols) return false
+  return cols.every((c) => TABLE_SEP_CELL_PARTIAL.test(c))
 }
 
 export function countLeadingSpaces(line: string): number {
@@ -269,6 +334,7 @@ export function createStreamScanState(): StreamScanState {
     prevBlank: true,
     prevBlockClosed: false,
     prevTableLine: false,
+    tableHeaderCols: 0,
     listIndent: 0,
     fence: null,
     mathCloseMarker: null,
@@ -367,6 +433,7 @@ interface LineStepContext {
   prevBlank: boolean
   prevBlockClosed: boolean
   prevTableLine: boolean
+  tableHeaderCols: number
   listIndent: number
   fence: FenceState | null
   mathCloseMarker: '$$' | '\\]' | null
@@ -398,6 +465,7 @@ function stepLine(
         ctx.prevBlockClosed = false
       }
       ctx.prevTableLine = false
+      ctx.tableHeaderCols = 0
       ctx.prevBlank = blank
       ctx.refDefContinuationsLeft = 0
       return
@@ -416,6 +484,7 @@ function stepLine(
       ctx.prevBlockClosed = false
     }
     ctx.prevTableLine = false
+    ctx.tableHeaderCols = 0
     ctx.prevBlank = blank
     ctx.refDefContinuationsLeft = 0
     return
@@ -429,6 +498,7 @@ function stepLine(
     }
     ctx.prevBlockClosed = !ctx.inHtmlBlock
     ctx.prevTableLine = false
+    ctx.tableHeaderCols = 0
     ctx.prevBlank = blank
     ctx.refDefContinuationsLeft = 0
     return
@@ -438,6 +508,7 @@ function stepLine(
     ctx.inHtmlComment = updateInlineHtmlCommentState(line, true)
     ctx.prevBlockClosed = !ctx.inHtmlComment
     ctx.prevTableLine = false
+    ctx.tableHeaderCols = 0
     ctx.prevBlank = blank
     ctx.refDefContinuationsLeft = 0
     return
@@ -446,7 +517,9 @@ function stepLine(
   if (!blank) {
     const startsHtml = HTML_BLOCK_START.test(line)
     const isTableRow = TABLE_LINE.test(line)
-    const isTableContinuation: boolean = ctx.prevTableLine && (isTableRow || TABLE_SEP_LINE.test(trimmed))
+    const expectedTableCols = ctx.tableHeaderCols > 0 ? ctx.tableHeaderCols : undefined
+    const isTableContinuation: boolean =
+      ctx.prevTableLine && (isTableRow || isCompleteTableSepLine(trimmed, expectedTableCols))
     const isRefDef = LINK_REF_DEF.test(line)
     const isIncompleteMarker = isTrailingPartialLine && INCOMPLETE_TRAILING_MARKER.test(line)
     const isRefDefContinuation = !isRefDef && ctx.refDefContinuationsLeft > 0
@@ -480,6 +553,7 @@ function stepLine(
       ctx.inHtmlBlock = !htmlBlockEndsOnLine(line, ctx.htmlEndToken)
       ctx.prevBlockClosed = !ctx.inHtmlBlock
       ctx.prevTableLine = false
+      ctx.tableHeaderCols = 0
       ctx.listIndent = 0
       ctx.refDefContinuationsLeft = 0
     } else if (countLeadingSpaces(line) < ctx.listIndent + 4 && (trimmed.startsWith('$$') || trimmed.startsWith('\\['))) {
@@ -492,6 +566,7 @@ function stepLine(
         ctx.prevBlockClosed = false
       }
       ctx.prevTableLine = false
+      ctx.tableHeaderCols = 0
       ctx.listIndent = 0
       ctx.refDefContinuationsLeft = 0
     } else {
@@ -501,17 +576,27 @@ function stepLine(
         ctx.fence = fenceOpen.fence
         ctx.listIndent = fenceOpen.nextListIndent
         ctx.prevTableLine = false
+        ctx.tableHeaderCols = 0
         ctx.refDefContinuationsLeft = 0
       } else {
         const { rest: lineNoQuote } = extractBlockquotePrefix(line)
         ctx.listIndent = updateListIndent(lineNoQuote, ctx.listIndent)
-        ctx.prevTableLine = isTableRow || isTableContinuation
+        const nextTableLine = isTableRow || isTableContinuation
+        if (nextTableLine) {
+          if (!ctx.prevTableLine) {
+            ctx.tableHeaderCols = splitTableColumns(line).length
+          }
+        } else {
+          ctx.tableHeaderCols = 0
+        }
+        ctx.prevTableLine = nextTableLine
         ctx.inHtmlComment = updateInlineHtmlCommentState(line, false)
       }
     }
   } else {
     ctx.prevBlockClosed = false
     ctx.prevTableLine = false
+    ctx.tableHeaderCols = 0
     ctx.refDefContinuationsLeft = 0
   }
 
@@ -579,6 +664,7 @@ export function scanStableSplitOffset(
     prevBlank: state.prevBlank,
     prevBlockClosed: state.prevBlockClosed,
     prevTableLine: state.prevTableLine,
+    tableHeaderCols: state.tableHeaderCols,
     listIndent: state.listIndent,
     fence: state.fence ? { ...state.fence } : null,
     mathCloseMarker: state.mathCloseMarker,
@@ -613,6 +699,7 @@ export function scanStableSplitOffset(
   state.prevBlank = ctx.prevBlank
   state.prevBlockClosed = ctx.prevBlockClosed
   state.prevTableLine = ctx.prevTableLine
+  state.tableHeaderCols = ctx.tableHeaderCols
   state.listIndent = ctx.listIndent
   state.fence = ctx.fence ? { ...ctx.fence } : null
   state.mathCloseMarker = ctx.mathCloseMarker

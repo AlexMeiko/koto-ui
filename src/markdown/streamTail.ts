@@ -13,20 +13,28 @@ import {
   countLeadingSpaces,
   extractBlockquotePrefix,
   inspectContainerFenceLine,
+  isCompleteTableSepLine,
   isFenceClose,
+  isPartialTableSepLine,
   matchContainerFenceOpen,
-  PARTIAL_TABLE_SEP,
+  splitTableColumns,
   stripTrailingCR,
-  TABLE_SEP_LINE,
   updateListIndent,
   type FenceState,
 } from './streamScanner'
 
-function splitTableColumns(line: string): string[] {
-  let s = line.trim()
-  if (s.startsWith('|')) s = s.slice(1)
-  if (s.endsWith('|')) s = s.slice(0, -1)
-  return s.split('|').map((c) => c.trim())
+function buildSynthesizedSepLine(headerCount: number, partialSep?: string): string {
+  const typedCols = partialSep ? splitTableColumns(partialSep) : []
+  const cells: string[] = []
+  for (let i = 0; i < headerCount; i += 1) {
+    const typed = typedCols[i] || ''
+    if (typed.includes(':') && /^:?-{1,}:?$/.test(typed)) {
+      cells.push(typed)
+    } else {
+      cells.push('---')
+    }
+  }
+  return `| ${cells.join(' | ')} |`
 }
 
 function closeStreamingInlineLine(line: string): string {
@@ -263,7 +271,7 @@ export function prepareStreamingTail(tail: string): string {
     return `${lines.join('\n')}\n${fence.closePrefix}${fence.char.repeat(fence.length)}`
   }
 
-  // Case B: 未闭合块级数学公式 -> 输出非 HTML PUA 占位标记
+  // Case B: 未闭合块级数学公式 -> 输出非 HTML PUA 占位标记（剥离尾随空白行，避免 `\n` -> `\n$` 时源码文本缩短触发 span 重置）
   if (mathCloseMarker && mathOpenIdx !== -1) {
     const beforeMath = lines.slice(0, mathOpenIdx).join('\n')
     const firstLineRest = lines[mathOpenIdx].trim().slice(2).trim()
@@ -271,6 +279,9 @@ export function prepareStreamingTail(tail: string): string {
     if (firstLineRest) mathBodyLines.push(firstLineRest)
     for (let k = mathOpenIdx + 1; k < lines.length; k += 1) {
       mathBodyLines.push(lines[k])
+    }
+    while (mathBodyLines.length > 0 && /^[ \t]*$/.test(mathBodyLines[mathBodyLines.length - 1])) {
+      mathBodyLines.pop()
     }
     const pendingMarker = encodePendingBlockMath(mathBodyLines.join('\n'))
     return beforeMath ? `${beforeMath}\n\n${pendingMarker}` : pendingMarker
@@ -294,7 +305,7 @@ export function prepareStreamingTail(tail: string): string {
     }
   }
 
-  // Case D: 表格流式稳定化
+  // Case D: 表格流式稳定化（多列分隔行未打完前持续补全列数，彻底杜绝半途坍缩为 <p>）
   let tableStart = -1
   for (let k = lines.length - 1; k >= 0; k -= 1) {
     const t = lines[k].trim()
@@ -303,6 +314,13 @@ export function prepareStreamingTail(tail: string): string {
     }
     if (t.startsWith('|')) {
       tableStart = k
+    } else if (
+      k > 0
+      && lines[k - 1].trim().startsWith('|')
+      && t.includes('|')
+      && (isCompleteTableSepLine(t) || (k === lines.length - 1 && /^[\|\s:\-]+$/.test(t)))
+    ) {
+      continue
     } else {
       break
     }
@@ -312,11 +330,10 @@ export function prepareStreamingTail(tail: string): string {
     const headerLine = lines[tableStart]
     const headerCols = splitTableColumns(headerLine)
     if (headerCols.length >= 1 && headerCols.some((c) => c.length > 0)) {
-      const sepLine = `| ${headerCols.map(() => '---').join(' | ')} |`
       const nextIdx = tableStart + 1
       const nextLine = nextIdx < lines.length ? lines[nextIdx].trim() : undefined
 
-      if (nextLine !== undefined && TABLE_SEP_LINE.test(nextLine)) {
+      if (nextLine !== undefined && isCompleteTableSepLine(nextLine, headerCols.length)) {
         const lastRowIdx = lines.length - 1
         if (lastRowIdx > nextIdx && lines[lastRowIdx].trim().startsWith('|')) {
           const cells = splitTableColumns(lines[lastRowIdx])
@@ -330,8 +347,9 @@ export function prepareStreamingTail(tail: string): string {
 
       if (
         nextLine === undefined
-        || (nextIdx === lines.length - 1 && (nextLine === '' || PARTIAL_TABLE_SEP.test(nextLine)))
+        || (nextIdx === lines.length - 1 && isPartialTableSepLine(nextLine, headerCols.length))
       ) {
+        const sepLine = buildSynthesizedSepLine(headerCols.length, nextLine)
         const closedHeaderCols = headerCols.map((c, ci) =>
           ci === headerCols.length - 1 ? closeStreamingInlineLine(c) : c,
         )
