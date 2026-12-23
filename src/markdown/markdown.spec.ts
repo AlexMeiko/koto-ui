@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as markdownExports from './index'
 import KotoMarkdownView from './KotoMarkdownView.vue'
 import { clearKatexRenderCache, renderKatexString } from './math'
+import { ensureShikiLanguage, highlightPendingCodeBlocks } from './shiki'
+import { isCompleteTableSepLine } from './streamScanner'
 import {
   createStreamScanState,
   findStableSplitOffset,
@@ -764,5 +766,285 @@ describe('koto-ui/markdown', () => {
     await flushPromises()
     expect(wH4b.findAll('pre code').map((n) => n.text())).toEqual(['$$value\nmore'])
     wH4b.unmount()
+  })
+
+  it('never re-parents .koto-math-stage on promotion or finalize so CSS cross-dissolve runs uninterrupted', async () => {
+    const advance = controlFrames()
+    const prefix = '公式如下：\n\n$$\nE = mc^2'
+    const closed = `${prefix}\n$$`
+    const withNextBlock = `${closed}\n\n\`\`\`go\nfmt.Println(1)\n\`\`\``
+
+    const w = mount(KotoMarkdownView, {
+      attachTo: document.body,
+      props: { content: prefix, streaming: true, streamStyle: 'silk', enableMermaid: false },
+    })
+    await flushPromises()
+    advance(60)
+
+    const container = w.get('.koto-prose').element as HTMLElement
+    const stage = container.querySelector<HTMLElement>('.koto-math-stage')!
+    expect(stage).toBeTruthy()
+    // Mock non-zero height so dissolveMathStage activates the real CSS transition path
+    vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+      width: 300,
+      height: 64,
+      top: 0,
+      left: 0,
+      right: 300,
+      bottom: 64,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    const movedRealNodes: Node[] = []
+    const origInsertBefore = container.insertBefore.bind(container)
+    vi.spyOn(container, 'insertBefore').mockImplementation(<T extends Node>(node: T, child: Node | null): T => {
+      if ((node as Node) === stage) movedRealNodes.push(node)
+      return origInsertBefore(node, child)
+    })
+
+    // Close $$ -> starts cross-dissolve
+    await w.setProps({ content: closed })
+    advance(15)
+    // Subsequent block arrives immediately -> promotes math stage past safeOffset
+    await w.setProps({ content: withNextBlock })
+    advance(30)
+    // Finalize stream -> removes comment marker without moving stage
+    await w.setProps({ streaming: false })
+    advance(10)
+
+    expect(movedRealNodes).toEqual([])
+    expect(container.querySelector('.koto-math-stage')).toBe(stage)
+    expect(stage.querySelector('.koto-math-stage-rendered')?.classList.contains('is-visible')).toBe(true)
+    w.unmount()
+  })
+
+  it('measures block math startH BEFORE populating rndLayer and keeps height transition past 340ms for short revealMs (P0 #1)', async () => {
+    const advance = controlFrames()
+    const w = mount(KotoMarkdownView, {
+      attachTo: document.body,
+      props: {
+        content: '$$\n\\frac{a}{b}',
+        streaming: true,
+        streamStyle: 'silk',
+        streamRevealMs: 180,
+        enableMermaid: false,
+      },
+    })
+    await flushPromises()
+    advance(40)
+
+    const stage = w.get('.koto-math-stage').element as HTMLElement
+    const rndLayer = stage.querySelector<HTMLElement>('.koto-math-stage-rendered')!
+    expect(rndLayer.innerHTML).toBe('')
+
+    // Simulate real CSS Grid behavior: stage height grows as soon as rndLayer receives tall KaTeX markup
+    vi.spyOn(stage, 'getBoundingClientRect').mockImplementation(() => {
+      const h = rndLayer.innerHTML.length > 0 ? 120 : 64
+      return { width: 320, height: h, top: 0, left: 0, right: 320, bottom: h, x: 0, y: 0, toJSON: () => ({}) }
+    })
+    vi.spyOn(rndLayer, 'getBoundingClientRect').mockReturnValue({
+      width: 300,
+      height: 92,
+      top: 0,
+      left: 0,
+      right: 300,
+      bottom: 92,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue({
+      paddingTop: '12px',
+      paddingBottom: '12px',
+      borderTopWidth: '1px',
+      borderBottomWidth: '1px',
+    } as CSSStyleDeclaration)
+
+    await w.setProps({ content: '$$\n\\frac{a}{b}\n$$' })
+    // Advance frames until dissolveMathStage triggers (locks startH = 64px BEFORE innerHTML grew stage to 120px)
+    let lockedHeight = ''
+    for (let i = 0; i < 10; i += 1) {
+      advance(1)
+      if (stage.dataset.kotoMathClosed === '1') {
+        lockedHeight = stage.style.height
+        break
+      }
+    }
+    expect(lockedHeight).toBe('64px')
+
+    // Double-rAF transitions height to targetH = ceil(92 + 26) = 118px
+    advance(2)
+    expect(stage.style.height).toBe('118px')
+    expect(rndLayer.classList.contains('is-visible')).toBe(true)
+
+    // With short revealMs=180, at +280ms (< 340+80=420ms) height MUST still remain locked (not cut off early)
+    advance(16) // 16 * 16ms = 256ms
+    expect(stage.style.height).toBe('118px')
+
+    // Past 340 + 80 = 420ms, height releases cleanly and source layer is removed
+    advance(15)
+    expect(stage.style.height).toBe('')
+    expect(stage.querySelector('.koto-math-stage-source')).toBeNull()
+    w.unmount()
+  })
+
+  it('never collapses multi-column streaming tables across partial separator lines and validates column counts (P0 #2)', async () => {
+    expect(isCompleteTableSepLine('| --- |', 3)).toBe(false)
+    expect(isCompleteTableSepLine('| --- | --- |', 3)).toBe(false)
+    expect(isCompleteTableSepLine('| --- | --- | :', 3)).toBe(false)
+    expect(isCompleteTableSepLine('| --- | --- | -', 3)).toBe(true)
+    expect(isCompleteTableSepLine('| :--- | :---: | ---: |', 3)).toBe(true)
+
+    const fullTable = [
+      '| 块类型 | 流式策略 | 重刷次数 |',
+      '| :--- | :---: | ---: |',
+      '| 表格 | 逐格同步 | 0 次 |',
+    ].join('\n')
+
+    const headerEnd = fullTable.indexOf('\n')
+    const w = mount(KotoMarkdownView, {
+      props: {
+        content: fullTable.slice(0, headerEnd),
+        streaming: true,
+        streamStyle: 'none',
+        enableMermaid: false,
+      },
+    })
+    await flushPromises()
+    expect(w.find('table').exists()).toBe(true)
+    expect(w.findAll('thead th')).toHaveLength(3)
+
+    // Stream character-by-character across the entire separator line and body row
+    for (let pos = headerEnd + 1; pos <= fullTable.length; pos += 1) {
+      await w.setProps({ content: fullTable.slice(0, pos), streaming: true })
+      expect(w.find('table').exists(), `collapsed at prefix: ${JSON.stringify(fullTable.slice(0, pos))}`).toBe(true)
+      expect(w.findAll('thead th')).toHaveLength(3)
+    }
+
+    // Escaped pipe inside header cell keeps accurate 2-column count
+    const escapedHeader = '| A \\| B | C |\n| -'
+    expect(prepareStreamingTail(escapedHeader)).toContain('| --- | --- |')
+    w.unmount()
+  })
+
+  it('preserves active .koto-reveal-span nodes in block math source across trailing newline and lone closing $ (P1 #5)', async () => {
+    const advance = controlFrames()
+    const base = '$$\n\\text{Attention}(Q, K, V) = V'
+    const w = mount(KotoMarkdownView, {
+      attachTo: document.body,
+      props: {
+        content: base,
+        streaming: true,
+        streamStyle: 'silk',
+        streamRevealMs: 800,
+        enableMermaid: false,
+      },
+    })
+    await flushPromises()
+    advance(25)
+
+    const srcLayer = w.get('.koto-math-stage-source').element as HTMLElement
+    const initialSpans = Array.from(srcLayer.querySelectorAll('.koto-reveal-span'))
+    expect(initialSpans.length).toBeGreaterThan(0)
+
+    // Append trailing newline, then lone '$' right before closing '$$'
+    await w.setProps({ content: `${base}\n` })
+    advance(2)
+    await w.setProps({ content: `${base}\n$` })
+    advance(2)
+
+    // Every previously animating reveal span MUST remain intact (zero textContent wipe)
+    expect(initialSpans.every((span) => srcLayer.contains(span))).toBe(true)
+    w.unmount()
+  })
+
+  it('applies .koto-frame-enter to newly inserted block frames when animation is enabled and skips it in none mode (P1 #6)', async () => {
+    const sample = [
+      '> 引用块',
+      '',
+      '| 列A | 列B |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '',
+      '$$\nE = mc^2',
+    ].join('\n')
+
+    const advance = controlFrames()
+    const wSilk = mount(KotoMarkdownView, {
+      attachTo: document.body,
+      props: { content: sample, streaming: true, streamStyle: 'silk', enableMermaid: false },
+    })
+    await flushPromises()
+    advance(60)
+    expect(wSilk.get('blockquote').classes()).toContain('koto-frame-enter')
+    expect(wSilk.get('.koto-table-wrap').classes()).toContain('koto-frame-enter')
+    expect(wSilk.get('.koto-math-stage').classes()).toContain('koto-frame-enter')
+
+    await wSilk.setProps({ content: `${sample}\n$$\n\n\`\`\`text\nhello\n\`\`\`` })
+    advance(40)
+    expect(wSilk.get('.koto-code-block-wrap').classes()).toContain('koto-frame-enter')
+    wSilk.unmount()
+
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+
+    const wNone = mount(KotoMarkdownView, {
+      props: { content: `${sample}\n$$\n\n\`\`\`text\nhello\n\`\`\``, streaming: true, streamStyle: 'none', enableMermaid: false },
+    })
+    await flushPromises()
+    expect(wNone.find('.koto-frame-enter').exists()).toBe(false)
+    wNone.unmount()
+  })
+
+  it('preserves code reveal timestamps when lazy Shiki grammar finishes loading after finalize and deduplicates pending requests (P1 #7)', async () => {
+    const advance = controlFrames()
+    const codeMd = '```lua\nlocal x = 42\nreturn x\n```\n\n后续段落'
+    const w = mount(KotoMarkdownView, {
+      attachTo: document.body,
+      props: {
+        content: codeMd,
+        streaming: true,
+        streamStyle: 'silk',
+        streamRevealMs: 1200,
+        enableMermaid: false,
+      },
+    })
+    await flushPromises()
+    advance(25)
+
+    // Finalize stream while reveal spans are still well within 1200ms window
+    await w.setProps({ streaming: false })
+    advance(10)
+
+    const pre = w.get('pre.koto-shiki-pre').element as HTMLPreElement
+    // Wait for lazy Lua grammar to finish loading and apply via syncShikiCodeElement
+    await ensureShikiLanguage('lua')
+    await flushPromises()
+
+    expect(pre.dataset.shikiState).toBe('done')
+    expect(pre.querySelectorAll('span[style*="--shiki-dark"]').length).toBeGreaterThan(0)
+    const lines = Array.from(pre.querySelectorAll<HTMLElement & { _kotoCharBornAt?: number[] }>('code > span.line'))
+    expect(lines.length).toBe(2)
+    expect(lines.every((l) => Array.isArray(l._kotoCharBornAt) && l._kotoCharBornAt.length > 0)).toBe(true)
+    // Active reveal spans still present because elapsed < 1200ms (not wiped by blind innerHTML!)
+    expect(pre.querySelectorAll('.koto-reveal-span').length).toBeGreaterThan(0)
+    expect(pre.querySelector('code')?.textContent).toBe('local x = 42\nreturn x')
+    w.unmount()
+
+    // Deduplication: concurrent highlightPendingCodeBlocks calls for the same pending <pre> invoke applyHighlight only once
+    const host = document.createElement('div')
+    host.innerHTML = '<pre class="shiki koto-shiki-pre" data-shiki-lang="kotlin" data-shiki-state="pending"><code>val n = 1</code></pre>'
+    const applySpy = vi.fn((targetPre: HTMLPreElement, html: string) => {
+      targetPre.querySelector('code')!.innerHTML = html
+      targetPre.dataset.shikiState = 'done'
+    })
+    await Promise.all([
+      highlightPendingCodeBlocks(host, { applyHighlight: applySpy }),
+      highlightPendingCodeBlocks(host, { applyHighlight: applySpy }),
+      highlightPendingCodeBlocks(host, { applyHighlight: applySpy }),
+    ])
+    expect(applySpy).toHaveBeenCalledTimes(1)
   })
 })
