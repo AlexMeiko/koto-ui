@@ -171,6 +171,8 @@ export async function renderMermaidInContainer(
       } catch {
         if (item.el.tagName !== 'PRE') {
           item.el.replaceWith(makeFallbackPre(item.source))
+        } else {
+          item.el.classList.add('koto-mermaid-source', 'is-fallback')
         }
       }
     }

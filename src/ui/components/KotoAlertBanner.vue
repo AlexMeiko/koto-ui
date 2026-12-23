@@ -11,7 +11,7 @@ withDefaults(
 </script>
 
 <template>
-  <div :class="['koto-alert', `koto-alert--${tone}`]" role="alert">
+  <div :class="['koto-alert', `koto-alert--${tone}`]" :role="tone === 'danger' ? 'alert' : 'status'">
     <CheckCircle2 v-if="tone === 'success'" class="koto-icon-md" />
     <AlertTriangle v-else-if="tone === 'warning'" class="koto-icon-md" />
     <XCircle v-else-if="tone === 'danger'" class="koto-icon-md" />

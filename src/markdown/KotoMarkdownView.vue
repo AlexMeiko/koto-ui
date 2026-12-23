@@ -107,14 +107,17 @@ function unwrapMarkdownInHtmlShell(raw: string): string | null {
 const rendered = computed(() => {
   const raw = props.content || ''
   if (!raw.trim()) return ''
+  const looksLikeHtml =
+    props.allowHtml
+    && /^\s*<(p|div|h[1-6]|ul|ol|table|blockquote|pre|img|br|span|strong|em|b|i|section|article|figure|hr)\b/i.test(raw)
   let html: string
-  if (props.allowHtml && /^\s*</.test(raw)) {
+  if (looksLikeHtml) {
     const unwrapped = unwrapMarkdownInHtmlShell(raw)
     html = unwrapped !== null ? sharedMd.render(unwrapped) : raw
   } else {
     html = sharedMd.render(raw)
   }
-  const sanitized = DOMPurify.sanitize(html, {
+  const sanitized = DOMPurify.sanitize(`<div>${html}</div>`, {
     ADD_ATTR: ['target', 'rel', 'class', 'id', 'data-math-display', 'data-code-lang'],
     FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed'],
   })
