@@ -104,7 +104,7 @@ export type StreamBlock =
       running: boolean
       sources: unknown[]
     }
-  | { kind: 'text'; round: number; text: string }
+  | { kind: 'text'; round: number; text: string; streaming?: boolean }
 
 export interface RenderBlock {
   kind: 'reasoning' | 'tool' | 'text'

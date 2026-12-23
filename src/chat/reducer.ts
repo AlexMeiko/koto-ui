@@ -37,9 +37,73 @@ export function createEmptyStreamState(
   }
 }
 
-function closeStreamingReasonings(state: AgentStreamState): void {
+function closeActiveStreamBlocks(state: AgentStreamState): void {
   for (const blk of state.blocks) {
-    if (blk.kind === 'reasoning') blk.streaming = false
+    if (blk.kind === 'reasoning' || blk.kind === 'text') {
+      blk.streaming = false
+    }
+  }
+}
+
+/**
+ * 计算同一 (round, kind) 在 `endIdx` 之前已渲染块拼接出的累计前缀文本，
+ * 使同轮穿插工具调用后的累计帧（如 A -> tool -> AB -> ABC）仅追加新增后缀（B -> BC），
+ * 既保持真实穿插时间线顺序，又绝不重复上文（修复 R1）。
+ */
+function joinPriorRoundText(
+  blocks: StreamBlock[],
+  kind: 'reasoning' | 'text',
+  round: number,
+  endIdx: number,
+): string {
+  let out = ''
+  for (let i = 0; i < endIdx; i += 1) {
+    const blk = blocks[i]
+    if (blk.kind === kind && blk.round === round) {
+      out += blk.text
+    }
+  }
+  return out
+}
+
+function resolveSegmentText(rawText: string, priorJoined: string): string {
+  if (priorJoined && rawText.startsWith(priorJoined)) {
+    return rawText.slice(priorJoined.length)
+  }
+  return rawText
+}
+
+/**
+ * 统一的思考/正文累计快照归约函数：
+ * 每次先关闭全部既有生成态再激活唯一目标块（续写尾块、新开穿插块或重放激活旧块），
+ * 确保任意帧后至多一个思考或正文块处于 `streaming=true`（修复 Round 3 #1）。
+ */
+function applyCumulativeStreamBlock(
+  state: AgentStreamState,
+  kind: 'reasoning' | 'text',
+  round: number,
+  text: string,
+): void {
+  const lastIdx = state.blocks.length - 1
+  const last = lastIdx >= 0 ? state.blocks[lastIdx] : undefined
+  closeActiveStreamBlocks(state)
+
+  if (last && last.kind === kind && last.round === round) {
+    const prior = joinPriorRoundText(state.blocks, kind, round, lastIdx)
+    last.text = resolveSegmentText(text, prior)
+    last.streaming = true
+    return
+  }
+
+  const prior = joinPriorRoundText(state.blocks, kind, round, state.blocks.length)
+  const segText = resolveSegmentText(text, prior)
+  if (segText) {
+    state.blocks.push({ kind, round, text: segText, streaming: true })
+  } else {
+    const prev = [...state.blocks]
+      .reverse()
+      .find((b): b is Extract<StreamBlock, { kind: typeof kind }> => b.kind === kind && b.round === round)
+    if (prev) prev.streaming = true
   }
 }
 
@@ -102,16 +166,7 @@ export function reduceAgentStreamEvent(
     const text = String(data.text || '')
     if (!text) return state
     state.reasoning = text
-    const existing = state.blocks.find(
-      (b): b is Extract<StreamBlock, { kind: 'reasoning' }> => b.kind === 'reasoning' && b.round === rnd,
-    )
-    if (existing) {
-      existing.text = text
-      existing.streaming = true
-    } else {
-      closeStreamingReasonings(state)
-      state.blocks.push({ kind: 'reasoning', round: rnd, text, streaming: true })
-    }
+    applyCumulativeStreamBlock(state, 'reasoning', rnd, text)
     return state
   }
 
@@ -121,16 +176,8 @@ export function reduceAgentStreamEvent(
     state.roomId = rid
     const rnd = Number(data.round || 1)
     const text = String(data.text || '')
-    closeStreamingReasonings(state)
     state.content = text
-    const existing = state.blocks.find(
-      (b): b is Extract<StreamBlock, { kind: 'text' }> => b.kind === 'text' && b.round === rnd,
-    )
-    if (existing) {
-      existing.text = text
-    } else {
-      state.blocks.push({ kind: 'text', round: rnd, text })
-    }
+    applyCumulativeStreamBlock(state, 'text', rnd, text)
     return state
   }
 
@@ -158,7 +205,7 @@ export function reduceAgentStreamEvent(
     state.active = true
     state.waiting = false
     state.roomId = rid
-    closeStreamingReasonings(state)
+    closeActiveStreamBlocks(state)
     const subPhase = String(data.step || data.tool_phase || (data.ok === undefined ? 'start' : 'end'))
     const callId = String(data.call_id || `${data.name || 'tool'}-${state.tools.length}`)
     const name = String(data.name || '')
@@ -269,6 +316,7 @@ export function reduceAgentStreamEvent(
   }
 
   if (phase === 'error') {
+    closeActiveStreamBlocks(state)
     state.active = false
     state.waiting = false
     state.error = String(data.detail || data.message || '生成回复失败')
@@ -414,6 +462,7 @@ export function streamBlocksToRenderBlocks(blocks: StreamBlock[]): RenderBlock[]
       kind: 'text',
       key: `live-t-${blk.round}-${idx}`,
       text: blk.text,
+      streaming: Boolean(blk.streaming),
     }
   })
 }
