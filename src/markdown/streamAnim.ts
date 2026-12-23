@@ -117,9 +117,9 @@ export class StreamRevealAnimator {
       return
     }
 
+    const startH = typeof stage.getBoundingClientRect === 'function' ? stage.getBoundingClientRect().height : 0
     rndLayer.innerHTML = mathBlockEl.innerHTML
 
-    const startH = typeof stage.getBoundingClientRect === 'function' ? stage.getBoundingClientRect().height : 0
     if (!this.shouldAnimate() || !srcLayer || startH <= 0 || typeof requestAnimationFrame !== 'function') {
       srcLayer?.remove()
       rndLayer.classList.add('is-visible')
@@ -136,6 +136,8 @@ export class StreamRevealAnimator {
     const targetH = Math.max(56, Math.ceil(rndLayer.getBoundingClientRect().height + chromeY))
 
     stage.style.height = `${startH}px`
+    // 强制提交初始透明度与高度状态，确保浏览器稳定启动 0 -> 1 线性溶解过渡
+    void stage.offsetHeight
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         if (!this.container.contains(stage)) return
@@ -170,9 +172,10 @@ export class StreamRevealAnimator {
 
     if (this.pendingDissolves.length > 0) {
       const keepD: PendingDissolveItem[] = []
+      const dissolveSettleMs = Math.max(revealMs, 340) + 80
       for (const item of this.pendingDissolves) {
         if (!this.container.contains(item.stage)) continue
-        if (noAnim || now >= item.closedAt + revealMs + 80) {
+        if (noAnim || now >= item.closedAt + dissolveSettleMs) {
           item.stage.style.height = ''
           if (item.srcLayer.parentNode) item.srcLayer.remove()
           settledAny = true
@@ -215,6 +218,10 @@ export class StreamRevealAnimator {
     root.querySelectorAll<HTMLElement>('.koto-math-inline-dissolve').forEach((el) => {
       el.classList.remove('koto-math-inline-dissolve')
       el.style.animationDelay = ''
+    })
+
+    root.querySelectorAll<HTMLElement & { _kotoCharBornAt?: number[] }>('pre.koto-shiki-pre code > span.line').forEach((lineEl) => {
+      delete lineEl._kotoCharBornAt
     })
 
     this.unwrapSettledSpans(root, true)

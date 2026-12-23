@@ -44,6 +44,16 @@ function isTextLike(node: Node | null): boolean {
   return false
 }
 
+function isBlockFrameElement(el: HTMLElement): boolean {
+  return (
+    el.classList.contains('koto-table-wrap')
+    || el.classList.contains('koto-math-stage')
+    || el.classList.contains('koto-math-block')
+    || el.classList.contains('koto-code-block-wrap')
+    || el.tagName === 'BLOCKQUOTE'
+  )
+}
+
 function extractCodeLines(codeEl: HTMLElement): CodeTokenSegment[][] {
   const lineSpans = Array.from(codeEl.children).filter(
     (c): c is HTMLElement => c.tagName === 'SPAN' && c.classList.contains('line'),
@@ -123,23 +133,33 @@ export class StreamDomSyncer {
     }
   }
 
-  diffChildren(oldEl: HTMLElement, newEl: HTMLElement, now: number): void {
+  diffChildren(
+    oldEl: HTMLElement,
+    newEl: HTMLElement,
+    now: number,
+    startAfterNode: ChildNode | null = null,
+  ): void {
     const cursorEl = this.getCursorEl()
     if (cursorEl && cursorEl.parentNode === oldEl) {
       oldEl.removeChild(cursorEl)
     }
 
     if (!hasActiveSelectionInside(oldEl)) {
-      Array.from(oldEl.childNodes).forEach((n) => {
-        if (n.nodeType === 1 && (n as HTMLElement).dataset?.kotoSettled === '1') {
-          oldEl.replaceChild(document.createTextNode(n.textContent || ''), n)
+      let unwrapScan: ChildNode | null = startAfterNode ? startAfterNode.nextSibling : oldEl.firstChild
+      while (unwrapScan) {
+        const nextScan = unwrapScan.nextSibling
+        if (unwrapScan.nodeType === 1 && (unwrapScan as HTMLElement).dataset?.kotoSettled === '1') {
+          oldEl.replaceChild(document.createTextNode(unwrapScan.textContent || ''), unwrapScan)
         }
-      })
-      oldEl.normalize()
+        unwrapScan = nextScan
+      }
+      if (!startAfterNode) {
+        oldEl.normalize()
+      }
     }
 
     const newNodes = Array.from(newEl.childNodes)
-    let cur: ChildNode | null = oldEl.firstChild
+    let cur: ChildNode | null = startAfterNode ? startAfterNode.nextSibling : oldEl.firstChild
 
     for (let i = 0; i < newNodes.length; i += 1) {
       const nn = newNodes[i]
@@ -325,6 +345,13 @@ export class StreamDomSyncer {
     const walkAndWrap = (node: Node) => {
       if (node.nodeType === 1) {
         const curEl = node as HTMLElement
+        if (
+          this.animator.shouldAnimate()
+          && isBlockFrameElement(curEl)
+          && !curEl.parentElement?.closest('.koto-frame-enter')
+        ) {
+          curEl.classList.add('koto-frame-enter')
+        }
         if (curEl.classList.contains('koto-math-inline-pending')) {
           curEl.dataset.kotoBornAt = String(now)
         }
@@ -354,7 +381,7 @@ export class StreamDomSyncer {
 
   private createMathStage(initialTex: string, now: number): HTMLElement {
     const stage = document.createElement('div')
-    stage.className = 'koto-math-stage'
+    stage.className = this.animator.shouldAnimate() ? 'koto-math-stage koto-frame-enter' : 'koto-math-stage'
     const srcLayer = document.createElement('div')
     srcLayer.className = 'koto-math-stage-layer koto-math-stage-source'
     srcLayer.dataset.kotoRaw = initialTex
@@ -372,12 +399,41 @@ export class StreamDomSyncer {
     if (!srcLayer) return
     const prevTex = srcLayer.dataset.kotoRaw || ''
     if (nextTex === prevTex) return
+    const cursorEl = this.getCursorEl()
+    const beforeNode = cursorEl && cursorEl.parentNode === srcLayer ? cursorEl : null
     if (nextTex.startsWith(prevTex)) {
-      this.animator.appendAnimatedText(srcLayer, nextTex.slice(prevTex.length), null, now)
+      this.animator.appendAnimatedText(srcLayer, nextTex.slice(prevTex.length), beforeNode, now)
+    } else if (prevTex.startsWith(nextTex) && /^\s+$/.test(prevTex.slice(nextTex.length))) {
+      const run = Array.from(srcLayer.childNodes).filter((n) => isTextLike(n))
+      this.trimRunToLength(srcLayer, run, nextTex.length)
     } else {
+      if (beforeNode) srcLayer.removeChild(beforeNode)
       srcLayer.textContent = nextTex
     }
     srcLayer.dataset.kotoRaw = nextTex
+  }
+
+  /** 将异步加载完成的 Shiki 高亮 HTML 无损应用到已冻结/已收尾代码块，保活字符出生时间戳与在途渐显波 */
+  applyHighlightedCode(pre: HTMLPreElement, highlightedInnerHtml: string, now: number): void {
+    const codeEl = pre.querySelector<HTMLElement>('code')
+    if (!codeEl) return
+    const lineEls = Array.from(codeEl.children).filter(
+      (c): c is TimestampedLineElement => c.tagName === 'SPAN' && c.classList.contains('line'),
+    )
+    const hasCharTimestamps = lineEls.some((el) => Array.isArray(el._kotoCharBornAt))
+    if (!hasCharTimestamps) {
+      codeEl.innerHTML = highlightedInnerHtml
+      pre.dataset.shikiState = 'done'
+      return
+    }
+    const tempPre = document.createElement('pre')
+    tempPre.className = pre.className
+    tempPre.dataset.shikiLang = pre.dataset.shikiLang || ''
+    tempPre.dataset.shikiState = 'done'
+    const tempCode = document.createElement('code')
+    tempCode.innerHTML = highlightedInnerHtml
+    tempPre.appendChild(tempCode)
+    this.syncShikiCodeElement(pre, tempPre, now)
   }
 
   private syncCodeBlockWrap(oldWrap: HTMLElement, newWrap: HTMLElement, now: number): void {
@@ -393,7 +449,7 @@ export class StreamDomSyncer {
     }
   }
 
-  private syncShikiCodeElement(oldPre: HTMLElement, newPre: HTMLElement, now: number): void {
+  syncShikiCodeElement(oldPre: HTMLElement, newPre: HTMLElement, now: number): void {
     const newLang = newPre.dataset.shikiLang || ''
     const newState = newPre.dataset.shikiState || ''
     if (oldPre.dataset.shikiLang !== newLang) oldPre.dataset.shikiLang = newLang

@@ -7,6 +7,7 @@
  * - 显式区分 `idle / streaming / finalized` 阶段，隔离 `frozenEnv` 与每帧 `tailEnv`，支持动态选项与 `reRender()`（修复 M2/M4/M7）。
  */
 import { snapToCodePointBoundary } from './mathMarkers'
+import { highlightCodeInnerSync } from './shiki'
 import { StreamRevealAnimator } from './streamAnim'
 import { StreamDomSyncer } from './streamDomSync'
 import {
@@ -142,10 +143,11 @@ export class KotoStreamingMarkdownEngine {
   private scanState: StreamScanState = createStreamScanState()
   /** 仅保存已冻结前缀（0..safeOffset）或已提交引用定义的 env，绝不写入全篇静态重绘的未定稿末行定义 */
   private frozenEnv: Record<string, unknown> = {}
-  /** 记录已冻结 DOM 实际渲染所用的引用表签名，用于判断冻结前缀是否需回填（修复 G1） */
+  /** 记录已冻结 DOM 实际渲染所用的引用表签名，用于判断冻结前缀是否需回填 */
   private frozenDomRefSig = ''
   private appliedRefDefVersion = 0
-  private tailEl: HTMLElement | null = null
+  /** 零重挂载边界注释节点：所有块自诞生起即直挂 container，冻结/收尾仅移动此注释，绝不打断 CSS 过渡或重启关键帧 */
+  private tailMarker: Comment | null = null
   private cursorEl: HTMLSpanElement | null = null
   private rafId: number | null = null
   private destroyed = false
@@ -208,7 +210,7 @@ export class KotoStreamingMarkdownEngine {
     if ('showCursor' in opts || opts.revealStyle !== undefined) {
       if (!this.effectiveShowCursor()) {
         this.detachCursor()
-      } else if (this.streaming && this.tailEl) {
+      } else if (this.streaming && this.tailMarker) {
         this.placeCursor(true)
       }
     }
@@ -334,16 +336,36 @@ export class KotoStreamingMarkdownEngine {
     this.renderStreamingSnapshot(curDisplayed, true, nowMs())
   }
 
-  /** 异步 Shiki 语言包加载完成时刷新当前活动尾段代码高亮 */
-  refreshHighlighting(): void {
+  /** 将已异步生成的 Shiki 代码高亮无损写入指定 `<pre>`（保活字符出生时间戳与在途渐显波） */
+  applyHighlightedCodeBlock(pre: HTMLPreElement, highlightedInnerHtml: string): void {
+    if (this.destroyed || !this.container.contains(pre)) return
+    this.syncer.applyHighlightedCode(pre, highlightedInnerHtml, nowMs())
+    if (this.animator.hasPendingWork()) {
+      this.ensureLoop()
+    }
+  }
+
+  /** 异步 Shiki 语言包加载完成时刷新活动尾段、已冻结前缀及已收尾在途动画代码块高亮 */
+  refreshHighlighting(loadedLang?: string): void {
     if (this.destroyed || this.displayedLen === 0) return
     const slice = this.targetText.slice(0, this.displayedLen)
     const now = nowMs()
-    if (this.tailEl && this.tailEl.parentNode === this.container) {
+    if (this.tailMarker && this.tailMarker.parentNode === this.container) {
       this.renderTailSlice(slice.slice(this.safeOffset), this.lastRenderedStreaming, now)
-      if (this.animator.hasPendingWork()) {
-        this.ensureLoop()
+    }
+    const pendingPres = this.container.querySelectorAll<HTMLPreElement>('pre.koto-shiki-pre[data-shiki-state="pending"]')
+    pendingPres.forEach((pre) => {
+      const lang = (pre.dataset.shikiLang || '').trim()
+      if (!lang || (loadedLang && lang !== loadedLang)) return
+      const codeEl = pre.querySelector('code')
+      if (!codeEl) return
+      const highlighted = highlightCodeInnerSync(codeEl.textContent || '', lang)
+      if (highlighted !== null) {
+        this.syncer.applyHighlightedCode(pre, highlighted, now)
       }
+    })
+    if (this.animator.hasPendingWork()) {
+      this.ensureLoop()
     }
   }
 
@@ -377,14 +399,14 @@ export class KotoStreamingMarkdownEngine {
     this.stopLoop()
     this.detachCursor()
     this.animator.clear()
-    this.tailEl = null
+    this.tailMarker = null
   }
 
   private clearIncrementalDom(): void {
     this.detachCursor()
     this.animator.clear()
     this.container.innerHTML = ''
-    this.tailEl = null
+    this.tailMarker = null
     this.safeOffset = 0
     this.preFinalizeSafeOffset = 0
     this.preFinalizeFrozenNodeCount = 0
@@ -394,19 +416,14 @@ export class KotoStreamingMarkdownEngine {
     this.appliedRefDefVersion = 0
   }
 
-  /** 将 finalize() 拍平到 container 尾部的节点无损重新包回 tailEl，保证重放/续流不拆段不清空 */
+  /** 在不移动任何真实 DOM 节点的前提下，将边界注释重新插回首次收尾前的位置 */
   private restoreTailFromFinalized(): void {
-    if (!this.tailEl || this.tailEl.parentNode !== this.container) {
-      const tail = document.createElement('div')
-      tail.className = 'koto-stream-tail'
-      tail.style.display = 'contents'
-      const allNodes = Array.from(this.container.childNodes)
-      const startIdx = Math.max(0, Math.min(this.preFinalizeFrozenNodeCount, allNodes.length))
-      for (let i = startIdx; i < allNodes.length; i += 1) {
-        tail.appendChild(allNodes[i])
-      }
-      this.container.appendChild(tail)
-      this.tailEl = tail
+    if (!this.tailMarker || this.tailMarker.parentNode !== this.container) {
+      const marker = document.createComment('koto-tail')
+      const allNodes = this.container.childNodes
+      const idx = Math.max(0, Math.min(this.preFinalizeFrozenNodeCount, allNodes.length))
+      this.container.insertBefore(marker, allNodes[idx] || null)
+      this.tailMarker = marker
     }
     this.safeOffset = this.preFinalizeSafeOffset
     this.scanState = createStreamScanState()
@@ -474,19 +491,27 @@ export class KotoStreamingMarkdownEngine {
     }
   }
 
-  private ensureTailElement(): HTMLElement {
-    if (this.tailEl && this.tailEl.parentNode === this.container) return this.tailEl
-    const tail = document.createElement('div')
-    tail.className = 'koto-stream-tail'
-    tail.style.display = 'contents'
-    this.container.appendChild(tail)
-    this.tailEl = tail
-    return tail
+  private ensureTailMarker(): Comment {
+    if (this.tailMarker && this.tailMarker.parentNode === this.container) return this.tailMarker
+    const marker = document.createComment('koto-tail')
+    this.container.appendChild(marker)
+    this.tailMarker = marker
+    return marker
+  }
+
+  private getLiveTailElements(marker: Comment): HTMLElement[] {
+    const out: HTMLElement[] = []
+    let cur: ChildNode | null = marker.nextSibling
+    while (cur) {
+      if (cur.nodeType === 1) out.push(cur as HTMLElement)
+      cur = cur.nextSibling
+    }
+    return out
   }
 
   private renderStreamingSnapshot(content: string, isStreaming: boolean, now: number): void {
     this.lastRenderedStreaming = isStreaming
-    const tailEl = this.ensureTailElement()
+    const marker = this.ensureTailMarker()
     const scan = scanStableSplitOffset(content, this.scanState)
 
     // 当出现新的已换行引用定义（含多行 URL/标题续行）时，仅在冻结前缀存在潜在引用用法时同步 references
@@ -502,7 +527,7 @@ export class KotoStreamingMarkdownEngine {
       const temp = document.createElement('div')
       temp.innerHTML = this.renderHtml(segmentMd, { isTail: false, env: this.frozenEnv })
       const expectedElems = Array.from(temp.children) as HTMLElement[]
-      const liveTailElems = Array.from(tailEl.children) as HTMLElement[]
+      const liveTailElems = this.getLiveTailElements(marker)
 
       let promoted: Node[] = []
       const canPromote =
@@ -518,29 +543,34 @@ export class KotoStreamingMarkdownEngine {
           this.syncer.syncPromotedElement(liveTailElems[idx], exp, now)
         })
         const stopBefore = liveTailElems[expectedElems.length] || null
-        let cur: ChildNode | null = tailEl.firstChild
+        let cur: ChildNode | null = marker.nextSibling
         while (cur && cur !== stopBefore) {
-          const next = cur.nextSibling
-          this.container.insertBefore(cur, tailEl)
           promoted.push(cur)
-          cur = next
+          cur = cur.nextSibling
         }
+        // 仅移动边界注释节点本身：晋升块保持原地不动，绝不中止进行中的数学溶解过渡或重启渐显动画！
+        this.container.insertBefore(marker, stopBefore)
       } else {
         if (liveTailElems.length >= expectedElems.length && expectedElems.length > 0) {
           const stopBefore = liveTailElems[expectedElems.length] || null
-          let cur: ChildNode | null = tailEl.firstChild
+          let cur: ChildNode | null = marker.nextSibling
           while (cur && cur !== stopBefore) {
             const next = cur.nextSibling
-            tailEl.removeChild(cur)
+            this.container.removeChild(cur)
             cur = next
           }
         } else {
-          tailEl.innerHTML = ''
+          let cur: ChildNode | null = marker.nextSibling
+          while (cur) {
+            const next = cur.nextSibling
+            this.container.removeChild(cur)
+            cur = next
+          }
         }
         const inserted = Array.from(temp.childNodes)
         const frag = document.createDocumentFragment()
         frag.append(...inserted)
-        this.container.insertBefore(frag, tailEl)
+        this.container.insertBefore(frag, marker)
         promoted = inserted
       }
 
@@ -570,7 +600,7 @@ export class KotoStreamingMarkdownEngine {
     this.frozenEnv = harvestedEnv
 
     // 即使当前尚未冻结前缀（safeOffset === 0），也已将最新引用表写入 frozenEnv，确保紧接着的冻结段直接带入链接
-    if (this.safeOffset <= 0 || !this.tailEl) return
+    if (this.safeOffset <= 0 || !this.tailMarker) return
     if (nextRefSig === prevRefSig && this.frozenDomRefSig === nextRefSig) return
 
     const frozenMd = content.slice(0, this.safeOffset)
@@ -583,25 +613,24 @@ export class KotoStreamingMarkdownEngine {
     })
     const frozenNodes = Array.from(prefixDiv.childNodes)
     let cur: ChildNode | null = this.container.firstChild
-    while (cur && cur !== this.tailEl) {
+    while (cur && cur !== this.tailMarker) {
       const next = cur.nextSibling
       this.container.removeChild(cur)
       cur = next
     }
     const frag = document.createDocumentFragment()
     frag.append(...frozenNodes)
-    this.container.insertBefore(frag, this.tailEl)
+    this.container.insertBefore(frag, this.tailMarker)
     this.frozenDomRefSig = nextRefSig
     if (frozenNodes.length > 0) this.onFrozenSegment?.(frozenNodes)
   }
 
   private renderTailSlice(rawTail: string, isStreaming: boolean, now: number): void {
-    const tailEl = this.ensureTailElement()
+    const marker = this.ensureTailMarker()
     const prepared = isStreaming ? prepareStreamingTail(rawTail) : rawTail
     const temp = document.createElement('div')
     if (prepared.trim()) {
-      // H1 fixed: 当活动尾段覆盖全文（safeOffset === 0）时必须使用全新空 env，
-      // 绝不继承提前收割的旧版本 frozenEnv，避免末行追加的多行标题被同名首定义锁死！
+      // 当活动尾段覆盖全文（safeOffset === 0）时必须使用全新空 env，避免继承旧版本 frozenEnv
       const tailEnv = this.safeOffset === 0 ? {} : cloneMarkdownEnv(this.frozenEnv)
       temp.innerHTML = this.renderHtml(prepared, {
         isTail: isStreaming,
@@ -609,9 +638,9 @@ export class KotoStreamingMarkdownEngine {
         env: tailEnv,
       })
     }
-    this.syncer.diffChildren(tailEl, temp, now)
+    this.syncer.diffChildren(this.container, temp, now, marker)
     this.placeCursor(isStreaming)
-    this.onTailRendered?.(tailEl)
+    this.onTailRendered?.(this.container)
   }
 
   private renderFullStatic(content: string): void {
@@ -624,7 +653,6 @@ export class KotoStreamingMarkdownEngine {
       this.appliedRefDefVersion = this.scanState.committedRefDefVersion
       const env: Record<string, unknown> = {}
       this.container.innerHTML = this.renderHtml(content, { isTail: false, isFullDoc: true, env })
-      // G3 fixed: 整篇静态重绘的 preFinalizeSafeOffset 为 0，frozenEnv 必须保持为空，避免续流继承旧末行定义
       this.frozenEnv = {}
       this.frozenDomRefSig = serializeMarkdownReferences(env)
     }
@@ -649,14 +677,13 @@ export class KotoStreamingMarkdownEngine {
 
     scanStableSplitOffset(content, this.scanState)
 
-    // G1 fixed: 以冻结 DOM 实际使用过的引用表（frozenDomRefSig）与完整解析结果比对，确保跨段引用与静态完全一致
     if (this.safeOffset > 0 && content.includes(']:') && hasReferenceLinkUsage(content.slice(0, this.safeOffset))) {
       const finalEnv: Record<string, unknown> = {}
       const fullHtml = this.renderHtml(content, { isTail: false, isFullDoc: true, env: finalEnv })
       const finalRefSig = serializeMarkdownReferences(finalEnv)
       if (finalRefSig !== this.frozenDomRefSig) {
         this.animator.clear()
-        this.tailEl = null
+        this.tailMarker = null
         this.container.innerHTML = fullHtml
         this.frozenEnv = {}
         this.frozenDomRefSig = finalRefSig
@@ -670,12 +697,12 @@ export class KotoStreamingMarkdownEngine {
     }
 
     const needsFullRebuild =
-      (!this.tailEl && this.safeOffset === 0)
+      (!this.tailMarker && this.safeOffset === 0)
       || Boolean(this.needsFullStaticFinalize?.(content))
 
     if (needsFullRebuild) {
       this.animator.clear()
-      this.tailEl = null
+      this.tailMarker = null
       const fullEnv: Record<string, unknown> = {}
       this.container.innerHTML = this.renderHtml(content, { isTail: false, isFullDoc: true, env: fullEnv })
       this.frozenEnv = {}
@@ -693,16 +720,17 @@ export class KotoStreamingMarkdownEngine {
       this.renderTailSlice(content.slice(this.safeOffset), false, now)
 
       this.preFinalizeSafeOffset = this.safeOffset
-      if (this.tailEl && this.tailEl.parentNode === this.container) {
+      if (this.tailMarker && this.tailMarker.parentNode === this.container) {
         let frozenCount = 0
         let scanNode: ChildNode | null = this.container.firstChild
-        while (scanNode && scanNode !== this.tailEl) {
+        while (scanNode && scanNode !== this.tailMarker) {
           frozenCount += 1
           scanNode = scanNode.nextSibling
         }
         this.preFinalizeFrozenNodeCount = frozenCount
-        this.tailEl.replaceWith(...Array.from(this.tailEl.childNodes))
-        this.tailEl = null
+        // 仅移除注释边界节点，尾段内正在进行的动画/溶解过渡全程零中断
+        this.tailMarker.remove()
+        this.tailMarker = null
       } else {
         this.preFinalizeFrozenNodeCount = this.container.childNodes.length
       }
@@ -732,11 +760,11 @@ export class KotoStreamingMarkdownEngine {
   }
 
   private placeCursor(isStreaming: boolean): void {
-    if (!isStreaming || !this.effectiveShowCursor() || !this.tailEl) {
+    if (!isStreaming || !this.effectiveShowCursor() || !this.tailMarker || this.tailMarker.parentNode !== this.container) {
       this.detachCursor()
       return
     }
-    const host = this.findCursorHost(this.tailEl)
+    const host = this.findCursorHost(this.tailMarker)
     if (!host) {
       this.detachCursor()
       return
@@ -751,8 +779,16 @@ export class KotoStreamingMarkdownEngine {
     }
   }
 
-  private findCursorHost(tailEl: HTMLElement): HTMLElement | null {
-    const last = tailEl.lastElementChild as HTMLElement | null
+  private findCursorHost(marker: Comment): HTMLElement | null {
+    let last: HTMLElement | null = null
+    let cur: ChildNode | null = this.container.lastChild
+    while (cur && cur !== marker) {
+      if (cur.nodeType === 1) {
+        last = cur as HTMLElement
+        break
+      }
+      cur = cur.previousSibling
+    }
     if (!last) return null
     if (last.classList.contains('koto-math-stage')) {
       return last.querySelector<HTMLElement>('.koto-math-stage-source:not(.is-fading-out)')

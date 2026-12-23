@@ -120,6 +120,7 @@ const LANG_ALIASES: Record<string, string> = {
 let highlighterInstance: HighlighterCore | null = null
 const loadingLanguages = new Map<string, Promise<boolean>>()
 const langReadyListeners = new Set<(lang: string) => void>()
+const inflightCodeBlocks = new WeakMap<HTMLPreElement, { lang: string; isCancelled?: () => boolean }>()
 
 function getHighlighter(): HighlighterCore {
   if (!highlighterInstance) {
@@ -284,7 +285,10 @@ export function hydrateShikiHtmlSync(
 
 export async function highlightPendingCodeBlocks(
   container: HTMLElement,
-  opts?: { isCancelled?: () => boolean },
+  opts?: {
+    isCancelled?: () => boolean
+    applyHighlight?: (pre: HTMLPreElement, highlightedInnerHtml: string, lang: string) => void
+  },
 ): Promise<void> {
   const pendingNodes = Array.from(
     container.querySelectorAll<HTMLPreElement>('pre.koto-shiki-pre[data-shiki-state="pending"]'),
@@ -292,29 +296,48 @@ export async function highlightPendingCodeBlocks(
   if (pendingNodes.length === 0) return
 
   const langs = new Set<string>()
+  const targets: Array<{ pre: HTMLPreElement; lang: string; token: { lang: string; isCancelled?: () => boolean } }> = []
+
   for (const pre of pendingNodes) {
     const lang = (pre.dataset.shikiLang || '').trim()
-    if (lang && isShikiLangSupported(lang)) {
-      langs.add(lang)
+    if (!lang || !isShikiLangSupported(lang)) continue
+    const existing = inflightCodeBlocks.get(pre)
+    if (existing && existing.lang === lang && (!existing.isCancelled || !existing.isCancelled())) {
+      continue
     }
+    const token = { lang, isCancelled: opts?.isCancelled }
+    inflightCodeBlocks.set(pre, token)
+    targets.push({ pre, lang, token })
+    langs.add(lang)
   }
-  if (langs.size === 0) return
+  if (targets.length === 0 || langs.size === 0) return
 
-  await Promise.all(Array.from(langs).map((lang) => ensureShikiLanguage(lang)))
-  if (opts?.isCancelled?.()) return
+  try {
+    await Promise.all(Array.from(langs).map((lang) => ensureShikiLanguage(lang)))
+    if (opts?.isCancelled?.()) return
 
-  for (const pre of pendingNodes) {
-    if (!container.contains(pre) || pre.dataset.shikiState !== 'pending') continue
-    const lang = (pre.dataset.shikiLang || '').trim()
-    const codeEl = pre.querySelector('code')
-    if (!codeEl) continue
-    const rawCode = codeEl.textContent || ''
-    const highlighted = highlightCodeInnerSync(rawCode, lang)
-    if (highlighted !== null) {
-      codeEl.innerHTML = highlighted
-      pre.dataset.shikiState = 'done'
-    } else {
-      pre.dataset.shikiState = 'plain'
+    for (const { pre, lang } of targets) {
+      if (!container.contains(pre) || pre.dataset.shikiState !== 'pending') continue
+      const codeEl = pre.querySelector('code')
+      if (!codeEl) continue
+      const rawCode = codeEl.textContent || ''
+      const highlighted = highlightCodeInnerSync(rawCode, lang)
+      if (highlighted !== null) {
+        if (opts?.applyHighlight) {
+          opts.applyHighlight(pre, highlighted, lang)
+        } else {
+          codeEl.innerHTML = highlighted
+          pre.dataset.shikiState = 'done'
+        }
+      } else {
+        pre.dataset.shikiState = 'plain'
+      }
+    }
+  } finally {
+    for (const { pre, token } of targets) {
+      if (inflightCodeBlocks.get(pre) === token) {
+        inflightCodeBlocks.delete(pre)
+      }
     }
   }
 }

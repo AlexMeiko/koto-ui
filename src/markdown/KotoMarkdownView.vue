@@ -406,7 +406,10 @@ async function enhanceContainer(el: HTMLElement, opts?: { mermaid?: boolean }): 
   syncHeadingsAndEmit(el)
   linkifyFileRefs(el)
   const isCancelled = () => seq !== renderSeq
-  const tasks: Promise<void>[] = [highlightPendingCodeBlocks(el, { isCancelled })]
+  const applyHighlight = streamEngine
+    ? (pre: HTMLPreElement, html: string) => streamEngine?.applyHighlightedCodeBlock(pre, html)
+    : undefined
+  const tasks: Promise<void>[] = [highlightPendingCodeBlocks(el, { isCancelled, applyHighlight })]
   if (props.enableMermaid && opts?.mermaid !== false) {
     tasks.push(
       renderMermaidInContainer(el, {
@@ -444,11 +447,12 @@ function ensureStreamEngine(): KotoStreamingMarkdownEngine | null {
     revealStyle: props.streamStyle,
     showCursor: props.streamCursor,
     onFrozenSegment: (nodes) => {
+      const applyHighlight = (pre: HTMLPreElement, html: string) => streamEngine?.applyHighlightedCodeBlock(pre, html)
       for (const n of nodes) {
         if (n.nodeType === 1) {
           const elem = n as HTMLElement
           linkifyFileRefs(elem)
-          void highlightPendingCodeBlocks(elem)
+          void highlightPendingCodeBlocks(elem, { applyHighlight })
           if (props.enableMermaid) {
             void renderMermaidInContainer(elem, {
               isDark: isDocumentDark(),
@@ -460,8 +464,10 @@ function ensureStreamEngine(): KotoStreamingMarkdownEngine | null {
       if (streamRootRef.value) syncHeadingsAndEmit(streamRootRef.value)
     },
     onTailRendered: (tailEl) => {
-      // Proactively kick off lazy Shiki language loading without cancelling on rapid tokens
-      void highlightPendingCodeBlocks(tailEl)
+      // Proactively kick off lazy Shiki language loading (deduplicated per <pre> in shiki.ts)
+      void highlightPendingCodeBlocks(tailEl, {
+        applyHighlight: (pre, html) => streamEngine?.applyHighlightedCodeBlock(pre, html),
+      })
     },
     onFinalize: (container) => {
       void enhanceContainer(container, { mermaid: true })
@@ -472,8 +478,8 @@ function ensureStreamEngine(): KotoStreamingMarkdownEngine | null {
   })
 
   if (!offShikiListener) {
-    offShikiListener = onShikiLanguageLoaded(() => {
-      streamEngine?.refreshHighlighting()
+    offShikiListener = onShikiLanguageLoaded((lang) => {
+      streamEngine?.refreshHighlighting(lang)
     })
   }
   return streamEngine
