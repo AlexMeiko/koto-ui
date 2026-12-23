@@ -1,6 +1,6 @@
 {
   "name": "koto-ui",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A modular, zero-invasion Vue 3 + TypeScript UI, Markdown & AI Streaming Chat framework. Headless TS core with skinnable CSS-variable components.",
   "type": "module",
   "license": "Apache-2.0",

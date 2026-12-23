@@ -25,7 +25,7 @@ export default defineConfig({
       { text: 'AI 聊天与 Markdown', link: '/components/chat-markdown' },
       { text: '后端协议', link: '/AGENT_STREAM_PROTOCOL' },
       {
-        text: 'v0.3.0',
+        text: 'v0.3.1',
         items: [
           { text: 'npm 包主页', link: 'https://www.npmjs.com/package/koto-ui' },
           { text: 'GitHub Releases', link: 'https://github.com/AlexMeiko/koto-ui/releases' },
