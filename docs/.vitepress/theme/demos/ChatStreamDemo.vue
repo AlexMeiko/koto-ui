@@ -6,16 +6,22 @@ import {
   KotoChatAgentBlocks,
   KotoChatAvatar,
   KotoChatTimeline,
+  messageToBlocks,
   reduceAgentStreamEvent,
   streamBlocksToRenderBlocks,
   type ChatMessageItem,
 } from '../../../../src/chat'
 import {
   KOTO_STREAM_REVEAL_PRESETS,
-  KotoMarkdownView,
   type KotoStreamRevealStyle,
 } from '../../../../src/markdown'
 import { KotoButton } from '../../../../src/ui'
+
+const SAMPLE_REASONING = [
+  '先检查当前项目架构并检索 Agent 流式帧协议规范…',
+  '确认需覆盖段落、多列表格、块级/行内 KaTeX 公式与 Go SSE 代码块。',
+  '准备按标准 AgentStreamFrame 顺序推送工具进度与正文增量。',
+].join('\n')
 
 const SAMPLE_MD = [
   '### 流式渲染综合演示（真实 Shiki + KaTeX + 表格）',
@@ -49,11 +55,18 @@ const SAMPLE_MD = [
   '整轮输出完成后原地收尾，不闪屏、不丢选区，右侧明暗主题切换时 Shiki 代码块同样零闪烁。',
 ].join('\n')
 
+const SPEED_PRESETS = [
+  { label: '28 字/s', value: 28 },
+  { label: '65 字/s', value: 65 },
+  { label: '180 字/s', value: 180 },
+] as const
+
 const revealMs = ref<number>(KOTO_STREAM_REVEAL_PRESETS.elegant)
 const blurPx = ref<number>(2)
 const streamStyle = ref<KotoStreamRevealStyle>('silk')
 const speedCps = ref<number>(65)
 const showCursor = ref<boolean>(false)
+const isFeeding = ref<boolean>(false)
 
 // 切换到打字机默认勾选光标，但允许用户在任何模式下手动取消或打开
 watch(streamStyle, (style) => {
@@ -67,76 +80,159 @@ const stream = ref(createEmptyStreamState(1, false))
 const liveBlocks = computed(() => streamBlocksToRenderBlocks(stream.value.blocks))
 
 let runToken = 0
-let timer: ReturnType<typeof setTimeout> | null = null
+let rafId: number | null = null
+let settleTimer: ReturnType<typeof setTimeout> | null = null
 
 function stopDemo() {
   runToken += 1
-  if (timer) {
-    clearTimeout(timer)
-    timer = null
+  isFeeding.value = false
+  if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+  if (settleTimer !== null) {
+    clearTimeout(settleTimer)
+    settleTimer = null
   }
 }
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    timer = setTimeout(() => {
-      timer = null
-      resolve()
-    }, ms)
+function applyFrame(frame: Record<string, unknown>) {
+  stream.value = reduceAgentStreamEvent(stream.value, frame, {
+    activeRoomId: () => 1,
+    activeAgentName: () => 'Koto Agent',
+    onDoneMessage: (msg) => messages.value.push(msg),
   })
 }
 
-async function playDemo() {
+function playDemo() {
   stopDemo()
   const myToken = ++runToken
   messages.value = messages.value.slice(0, 1)
+  applyFrame({ phase: 'start', room_id: 1, turn_id: `docs-${myToken}` })
 
-  const preFrames: Array<Record<string, unknown>> = [
-    { phase: 'start', room_id: 1, turn_id: `docs-${myToken}` },
-    { phase: 'reasoning', round: 1, text: '先检查当前项目架构并检索 Agent 流式帧协议规范…' },
-    { phase: 'reasoning', round: 1, text: '先检查当前项目架构并检索 Agent 流式帧协议规范…\n准备输出带表格、KaTeX 公式与 Go SSE 代码块的综合回复。' },
-    { phase: 'tool', round: 1, step: 'start', call_id: 'c1', name: 'read_protocol', label: '读取流式协议规范', args: '{"file":"AGENT_STREAM_PROTOCOL.md"}' },
-    { phase: 'tool_progress', call_id: 'c1', name: 'read_protocol', progress: { summary: '已匹配 Go net/http + Redis Stream 参考实现…' } },
-    { phase: 'tool', round: 1, step: 'end', call_id: 'c1', name: 'read_protocol', ok: true, output: '{"status":"ok","frames":8}', duration_ms: 42 },
-  ]
+  type Stage = 'reasoning' | 'tools' | 'answer' | 'settling'
+  let stage: Stage = 'reasoning'
+  let reasoningPos = 0
+  let reasoningCarry = 0
+  let reasoningHoldMs = 0
+  let toolElapsedMs = 0
+  let toolStep = 0
+  let answerPos = 0
+  let answerCarry = 0
+  let lastTime = typeof performance !== 'undefined' ? performance.now() : Date.now()
 
-  for (const frame of preFrames) {
+  const tick = (now: number) => {
+    rafId = null
     if (myToken !== runToken) return
-    stream.value = reduceAgentStreamEvent(stream.value, frame, {
-      activeRoomId: () => 1,
-      activeAgentName: () => 'Koto Agent',
-      onDoneMessage: (msg) => messages.value.push(msg),
-    })
-    await wait(320)
+    const dt = Math.min(100, Math.max(0, now - lastTime))
+    lastTime = now
+
+    if (stage === 'reasoning') {
+      const rSpeed = Math.max(48, speedCps.value * 1.15)
+      if (reasoningPos < SAMPLE_REASONING.length) {
+        reasoningCarry += (rSpeed * dt) / 1000
+        if (reasoningCarry >= 1) {
+          const emit = Math.floor(reasoningCarry)
+          reasoningCarry -= emit
+          reasoningPos = Math.min(SAMPLE_REASONING.length, reasoningPos + emit)
+          applyFrame({ phase: 'reasoning', round: 1, text: SAMPLE_REASONING.slice(0, reasoningPos) })
+        }
+      } else {
+        reasoningHoldMs += dt
+        const holdTarget = speedCps.value >= 150 ? 180 : 320
+        if (reasoningHoldMs >= holdTarget) {
+          stage = 'tools'
+          toolElapsedMs = 0
+        }
+      }
+      rafId = requestAnimationFrame(tick)
+      return
+    }
+
+    if (stage === 'tools') {
+      const speedMult = speedCps.value >= 150 ? 1.8 : speedCps.value <= 35 ? 0.85 : 1
+      toolElapsedMs += dt * speedMult
+      if (toolStep === 0) {
+        toolStep = 1
+        applyFrame({
+          phase: 'tool',
+          round: 1,
+          step: 'start',
+          call_id: 'c1',
+          name: 'read_protocol',
+          label: '读取流式协议规范',
+          args: '{"file":"AGENT_STREAM_PROTOCOL.md"}',
+        })
+      } else if (toolStep === 1 && toolElapsedMs >= 340) {
+        toolStep = 2
+        applyFrame({
+          phase: 'tool_progress',
+          call_id: 'c1',
+          name: 'read_protocol',
+          progress: { summary: '已匹配 Go net/http + Redis Stream 参考实现…' },
+        })
+      } else if (toolStep === 2 && toolElapsedMs >= 720) {
+        toolStep = 3
+        applyFrame({
+          phase: 'tool',
+          round: 1,
+          step: 'end',
+          call_id: 'c1',
+          name: 'read_protocol',
+          ok: true,
+          output: '{"status":"ok","frames":8}',
+          duration_ms: 42,
+        })
+      } else if (toolStep === 3 && toolElapsedMs >= 920) {
+        stage = 'answer'
+        isFeeding.value = true
+      }
+      rafId = requestAnimationFrame(tick)
+      return
+    }
+
+    if (stage === 'answer') {
+      answerCarry += (speedCps.value * dt) / 1000
+      if (answerCarry >= 1) {
+        const emit = Math.floor(answerCarry)
+        answerCarry -= emit
+        answerPos = Math.min(SAMPLE_MD.length, answerPos + emit)
+        applyFrame({ phase: 'delta', round: 2, text: SAMPLE_MD.slice(0, answerPos) })
+      }
+      if (answerPos < SAMPLE_MD.length) {
+        rafId = requestAnimationFrame(tick)
+        return
+      }
+
+      // 文本推送完毕：立即停止尾部光标闪烁，通知正文块自然收尾并等待完整拖尾渐显完成（无 700ms 截断）
+      stage = 'settling'
+      isFeeding.value = false
+      for (const blk of stream.value.blocks) {
+        if (blk.kind === 'reasoning' || blk.kind === 'text') {
+          blk.streaming = false
+        }
+      }
+      const settleWaitMs = streamStyle.value === 'none'
+        ? 60
+        : Math.max(revealMs.value, 340) + 200
+      settleTimer = setTimeout(() => {
+        settleTimer = null
+        if (myToken !== runToken) return
+        const committedBlocks = stream.value.blocks.map((blk) =>
+          blk.kind === 'tool' ? { ...blk, running: false } : { ...blk, streaming: false },
+        )
+        applyFrame({
+          phase: 'done',
+          id: Date.now(),
+          content: SAMPLE_MD,
+          reasoning: SAMPLE_REASONING,
+          blocks: committedBlocks,
+        })
+      }, settleWaitMs)
+    }
   }
 
-  // Fine-grained token streaming matching real LLM SSE pace
-  const stepMs = 45
-  const charsPerTick = Math.max(1, Math.round((speedCps.value * stepMs) / 1000))
-  let pos = 0
-  while (pos < SAMPLE_MD.length) {
-    if (myToken !== runToken) return
-    pos = Math.min(SAMPLE_MD.length, pos + charsPerTick)
-    stream.value = reduceAgentStreamEvent(
-      stream.value,
-      { phase: 'delta', round: 2, text: SAMPLE_MD.slice(0, pos) },
-      { activeRoomId: () => 1, activeAgentName: () => 'Koto Agent' },
-    )
-    await wait(stepMs)
-  }
-
-  // Let trailing reveal tail settle smoothly before committing done message
-  await wait(Math.min(700, revealMs.value + 120))
-  if (myToken !== runToken) return
-  stream.value = reduceAgentStreamEvent(
-    stream.value,
-    { phase: 'done', id: Date.now(), content: SAMPLE_MD },
-    {
-      activeRoomId: () => 1,
-      activeAgentName: () => 'Koto Agent',
-      onDoneMessage: (msg) => messages.value.push(msg),
-    },
-  )
+  rafId = requestAnimationFrame(tick)
 }
 
 function resetDemo() {
@@ -162,7 +258,7 @@ onBeforeUnmount(() => stopDemo())
       </div>
     </div>
 
-    <!-- Interactive Effect & Preset Bar -->
+    <!-- Interactive Effect, Speed & Preset Bar -->
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 1rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid var(--koto-border-soft); background: var(--koto-soft); font-size: 12px;">
       <div class="koto-demo-row" style="gap: 0.3rem;">
         <span style="color: var(--koto-muted);">效果：</span>
@@ -170,6 +266,19 @@ onBeforeUnmount(() => stopDemo())
         <KotoButton size="xs" :variant="streamStyle === 'wash' ? 'primary' : 'secondary'" @click="streamStyle = 'wash'">线性扫光</KotoButton>
         <KotoButton size="xs" :variant="streamStyle === 'typewriter' ? 'primary' : 'secondary'" @click="streamStyle = 'typewriter'">打字机</KotoButton>
         <KotoButton size="xs" :variant="streamStyle === 'none' ? 'primary' : 'secondary'" @click="streamStyle = 'none'">无效果</KotoButton>
+      </div>
+
+      <div class="koto-demo-row" style="gap: 0.3rem;">
+        <span style="color: var(--koto-muted);">流速：</span>
+        <KotoButton
+          v-for="preset in SPEED_PRESETS"
+          :key="preset.value"
+          size="xs"
+          :variant="speedCps === preset.value ? 'primary' : 'secondary'"
+          @click="speedCps = preset.value"
+        >
+          {{ preset.label }}
+        </KotoButton>
       </div>
 
       <div v-if="streamStyle === 'silk' || streamStyle === 'wash'" class="koto-demo-row" style="gap: 0.3rem;">
@@ -208,7 +317,7 @@ onBeforeUnmount(() => stopDemo())
             <KotoChatAvatar :name="item.sender_name" :is-agent="item.is_agent" size="sm" />
             <div style="flex: 1; min-width: 0;">
               <div style="font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--koto-ink);">{{ item.sender_name }}</div>
-              <KotoMarkdownView v-if="item.is_agent" :content="item.content" :enable-mermaid="false" />
+              <KotoChatAgentBlocks v-if="item.is_agent" :blocks="messageToBlocks(item)" :live="false" />
               <div v-else style="font-size: 13.5px;">{{ item.content }}</div>
             </div>
           </div>
@@ -217,13 +326,14 @@ onBeforeUnmount(() => stopDemo())
           <div v-if="stream.active" style="display: flex; gap: 0.65rem; align-items: flex-start;">
             <KotoChatAvatar name="Koto Agent" :is-agent="true" size="sm" />
             <div style="flex: 1; min-width: 0;">
+              <div style="font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--koto-ink);">Koto Agent</div>
               <KotoChatAgentBlocks
                 :blocks="liveBlocks"
                 :live="true"
                 :stream-reveal-ms="revealMs"
                 :stream-blur-px="blurPx"
                 :stream-style="streamStyle"
-                :stream-cursor="showCursor"
+                :stream-cursor="showCursor && isFeeding"
               />
             </div>
           </div>
