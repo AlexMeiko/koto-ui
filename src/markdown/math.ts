@@ -6,6 +6,25 @@
 import katex from 'katex'
 import type MarkdownIt from 'markdown-it'
 import type { StateBlock, StateInline } from 'markdown-it'
+import { escapeHtml } from '../core/html'
+import {
+  decodePendingBlockMath,
+  KOTO_PENDING_BLOCK_MATH_PREFIX,
+  KOTO_PENDING_INLINE_MATH_PREFIX,
+  KOTO_PENDING_INLINE_PAREN_PREFIX,
+  KOTO_PENDING_MATH_END,
+  looksLikePendingInlineMath,
+} from './mathMarkers'
+
+export { looksLikePendingInlineMath }
+
+const MAX_KATEX_CACHE = 300
+const katexRenderCache = new Map<string, string>()
+
+/** 测试/诊断用途：清空本地 KaTeX LRU 缓存 */
+export function clearKatexRenderCache(): void {
+  katexRenderCache.clear()
+}
 
 function decodeBasicHtmlEntities(str: string): string {
   return str
@@ -193,10 +212,55 @@ function parseMathInline(state: StateInline, silent: boolean): boolean {
   return true
 }
 
+function parsePendingMathBlock(state: StateBlock, startLine: number, _endLine: number, silent: boolean): boolean {
+  if (!(state.env as Record<string, unknown> | undefined)?.__kotoStreamingTail) return false
+  const startPos = state.bMarks[startLine] + state.tShift[startLine]
+  const lineMax = state.eMarks[startLine]
+  const line = state.src.slice(startPos, lineMax)
+  if (!line.startsWith(KOTO_PENDING_BLOCK_MATH_PREFIX) || !line.endsWith(KOTO_PENDING_MATH_END)) {
+    return false
+  }
+  if (silent) return true
+  const encoded = line.slice(KOTO_PENDING_BLOCK_MATH_PREFIX.length, -KOTO_PENDING_MATH_END.length)
+  const token = state.push('koto_math_block_pending', 'div', 0)
+  token.block = true
+  token.content = decodePendingBlockMath(encoded)
+  token.map = [startLine, startLine + 1]
+  state.line = startLine + 1
+  return true
+}
+
+function parsePendingMathInline(state: StateInline, silent: boolean): boolean {
+  if (!(state.env as Record<string, unknown> | undefined)?.__kotoStreamingTail) return false
+  const src = state.src
+  const pos = state.pos
+  let prefixLen = 0
+  if (src.startsWith(KOTO_PENDING_INLINE_PAREN_PREFIX, pos)) {
+    prefixLen = KOTO_PENDING_INLINE_PAREN_PREFIX.length
+  } else if (src.startsWith(KOTO_PENDING_INLINE_MATH_PREFIX, pos)) {
+    prefixLen = KOTO_PENDING_INLINE_MATH_PREFIX.length
+  } else {
+    return false
+  }
+  const bodyStart = pos + prefixLen
+  const endIdx = src.indexOf(KOTO_PENDING_MATH_END, bodyStart)
+  if (endIdx === -1 || endIdx >= state.posMax) return false
+  if (!silent) {
+    const token = state.push('koto_math_inline_pending', 'span', 0)
+    token.content = src.slice(bodyStart, endIdx)
+  }
+  state.pos = endIdx + KOTO_PENDING_MATH_END.length
+  return true
+}
+
 export function markdownItMathPlugin(md: MarkdownIt): void {
+  md.block.ruler.before('fence', 'koto_math_block_pending', parsePendingMathBlock, {
+    alt: ['paragraph', 'reference', 'blockquote', 'list'],
+  })
   md.block.ruler.before('fence', 'koto_math_block', parseMathBlock, {
     alt: ['paragraph', 'reference', 'blockquote', 'list'],
   })
+  md.inline.ruler.before('escape', 'koto_math_inline_pending', parsePendingMathInline)
   md.inline.ruler.before('escape', 'koto_math_inline', parseMathInline)
 
   md.renderer.rules.koto_math_inline = (tokens, idx) =>
@@ -204,11 +268,25 @@ export function markdownItMathPlugin(md: MarkdownIt): void {
 
   md.renderer.rules.koto_math_block = (tokens, idx) =>
     `<div class="koto-math-source" data-math-display="1">${md.utils.escapeHtml(tokens[idx].content)}</div>\n`
+
+  md.renderer.rules.koto_math_inline_pending = (tokens, idx) =>
+    `<span class="koto-math-inline-pending" data-koto-math-pending="1">${md.utils.escapeHtml(tokens[idx].content)}</span>`
+
+  md.renderer.rules.koto_math_block_pending = (tokens, idx) =>
+    `<div class="koto-math-pending" data-koto-math-pending="1">${md.utils.escapeHtml(tokens[idx].content)}</div>\n`
 }
 
 const MATH_PLACEHOLDER_RE = /<(span|div)\b([^>]*\bkoto-math-source\b[^>]*)>([\s\S]*?)<\/\1>/g
 
 export function renderKatexString(tex: string, displayMode: boolean): string {
+  const cacheKey = `${displayMode ? '1' : '0'}:${tex}`
+  const cached = katexRenderCache.get(cacheKey)
+  if (cached !== undefined) {
+    // 真 LRU：命中时刷新键顺序至最新端
+    katexRenderCache.delete(cacheKey)
+    katexRenderCache.set(cacheKey, cached)
+    return cached
+  }
   const rendered = katex.renderToString(tex, {
     displayMode,
     throwOnError: false,
@@ -216,7 +294,16 @@ export function renderKatexString(tex: string, displayMode: boolean): string {
     trust: false,
     output: 'htmlAndMathml',
   })
-  return displayMode ? `<div class="koto-math-block">${rendered}</div>` : `<span class="koto-math-inline">${rendered}</span>`
+  const texAttr = escapeHtml(tex)
+  const html = displayMode
+    ? `<div class="koto-math-block" data-koto-atomic="1" data-koto-tex="${texAttr}">${rendered}</div>`
+    : `<span class="koto-math-inline" data-koto-atomic="1" data-koto-tex="${texAttr}">${rendered}</span>`
+  if (katexRenderCache.size >= MAX_KATEX_CACHE) {
+    const oldest = katexRenderCache.keys().next().value
+    if (oldest !== undefined) katexRenderCache.delete(oldest)
+  }
+  katexRenderCache.set(cacheKey, html)
+  return html
 }
 
 export function hydrateKatexHtml(sanitizedHtml: string): string {
