@@ -10,9 +10,11 @@ const props = withDefaults(
     subtitle?: string
     side?: 'left' | 'right'
     size?: 'sm' | 'md' | 'lg'
+    /** 可选显式宽度（如 '620px'），优先级高于 size */
+    width?: string
     closeOnBackdrop?: boolean
   }>(),
-  { title: '', subtitle: '', side: 'right', size: 'md', closeOnBackdrop: true },
+  { title: '', subtitle: '', side: 'right', size: 'md', width: '', closeOnBackdrop: true },
 )
 
 const emit = defineEmits<{
@@ -38,7 +40,12 @@ useOverlayStack(() => props.open, () => emit('close'))
       :class="['koto-drawer-backdrop', { 'is-left': side === 'left' }]"
       @mousedown.self="handleBackdropDown"
     >
-      <div role="dialog" aria-modal="true" :class="['koto-drawer', `koto-drawer--${size}`]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        :class="['koto-drawer', !width ? `koto-drawer--${size}` : '']"
+        :style="width ? { width, maxWidth: '95vw' } : undefined"
+      >
         <div class="koto-modal-head">
           <div class="koto-modal-head-text">
             <h3 class="koto-modal-title">{{ title }}</h3>

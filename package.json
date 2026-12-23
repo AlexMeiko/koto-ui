@@ -1,6 +1,6 @@
 {
   "name": "koto-ui",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A modular, zero-invasion Vue 3 + TypeScript UI, Markdown & AI Streaming Chat framework. Headless TS core with skinnable CSS-variable components.",
   "type": "module",
   "license": "Apache-2.0",
@@ -91,8 +91,8 @@
   "peerDependencies": {
     "vue": "^3.4.0",
     "dompurify": "^3.0.0",
-    "katex": "^0.16.0",
-    "lucide-vue-next": "^0.400.0",
+    "katex": ">=0.16.0",
+    "lucide-vue-next": ">=0.400.0",
     "markdown-it": "^14.0.0",
     "shiki": "^3.0.0 || ^4.0.0"
   },

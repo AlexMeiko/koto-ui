@@ -18,6 +18,9 @@ withDefaults(
     </slot>
     <div class="koto-empty-title">{{ title }}</div>
     <div v-if="description" class="koto-empty-desc">{{ description }}</div>
+    <div v-if="$slots.action" class="koto-empty-action">
+      <slot name="action" />
+    </div>
     <slot />
   </div>
 </template>

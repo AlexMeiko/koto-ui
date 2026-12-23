@@ -8,23 +8,27 @@ const props = withDefaults(
     size?: 'xs' | 'sm' | 'md'
     clearable?: boolean
     disabled?: boolean
+    ariaLabel?: string
   }>(),
   {
     placeholder: '搜索…',
     size: 'md',
     clearable: false,
     disabled: false,
+    ariaLabel: '',
   },
 )
 
 const emit = defineEmits<{
   'update:modelValue': [val: string]
   search: [val: string]
+  clear: []
 }>()
 
 function clearInput() {
   if (!props.clearable || props.disabled || !props.modelValue) return
   emit('update:modelValue', '')
+  emit('clear')
   emit('search', '')
 }
 </script>
@@ -34,8 +38,9 @@ function clearInput() {
     <Search class="koto-icon-sm koto-search-icon" />
     <input
       :value="modelValue"
-      type="text"
+      type="search"
       :placeholder="placeholder"
+      :aria-label="ariaLabel || placeholder"
       :disabled="disabled"
       :class="['koto-input', `koto-input--${size}`]"
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"

@@ -20,5 +20,6 @@ withDefaults(
       <div v-if="title" style="font-weight: 600; margin-bottom: 2px;">{{ title }}</div>
       <slot />
     </div>
+    <slot name="action" />
   </div>
 </template>

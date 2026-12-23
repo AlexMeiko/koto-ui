@@ -1,5 +1,5 @@
 <script setup lang="ts">
-export type KotoBadgeTone = 'default' | 'primary' | 'info' | 'success' | 'warning' | 'danger' | 'gray'
+export type KotoBadgeTone = 'default' | 'primary' | 'info' | 'success' | 'warning' | 'danger' | 'gray' | 'ink'
 
 withDefaults(
   defineProps<{

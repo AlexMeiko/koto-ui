@@ -59,6 +59,7 @@
 .koto-badge--warning { background: var(--koto-warning-bg, #fffbeb); color: var(--koto-warning, #b45309); }
 .koto-badge--danger { background: var(--koto-danger-bg, #fef2f2); color: var(--koto-danger, #e11d48); }
 .koto-badge--gray { background: var(--koto-subtle, #f4f4f5); color: var(--koto-muted, #71717a); }
+.koto-badge--ink { background: var(--koto-subtle, #f4f4f5); color: var(--koto-ink, #18181b); }
 
 /* Switch */
 .koto-switch {
@@ -345,6 +346,7 @@
 .koto-empty--compact { padding: 1.25rem 0.75rem; }
 .koto-empty-title { font-size: 0.84rem; font-weight: 500; color: var(--koto-text, #3f3f46); }
 .koto-empty-desc { font-size: 0.75rem; color: var(--koto-muted, #71717a); max-width: 28rem; }
+.koto-empty-action { margin-top: 0.35rem; }
 
 /* SearchInput & Form */
 .koto-search {
@@ -377,6 +379,7 @@
 .koto-input--sm { height: 30px; padding: 0 10px; font-size: 0.78rem; }
 .koto-input--md { height: 34px; padding: 0 12px; font-size: 0.8125rem; }
 .koto-search .koto-input { padding-left: 28px; padding-right: 26px; }
+.koto-search .koto-input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .koto-search-clear {
   position: absolute;
   right: 6px;
