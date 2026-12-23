@@ -105,7 +105,13 @@ export { isImageAttachment } from './components/KotoImageLightbox.vue'
 export type { LightboxImageItem } from './components/KotoImageLightbox.vue'
 export type { KotoBadgeTone } from './components/KotoBadge.vue'
 export type { KotoTabOption } from './components/KotoSegmentedTabs.vue'
-export type { KotoTableColumn } from './components/KotoDataTable.vue'
+export type {
+  KotoSortOrder,
+  KotoTableColumn,
+  KotoTableSort,
+  KotoTableSortChangePayload,
+  KotoTableSortMode,
+} from './components/KotoDataTable.vue'
 export type { KotoDescriptionVariant } from './components/KotoDescriptionGrid.vue'
 export type { KotoFilterMobileMode } from './components/KotoFilterBar.vue'
 export type { KotoModalMobilePlacement } from './components/KotoModal.vue'

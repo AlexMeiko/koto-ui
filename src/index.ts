@@ -12,6 +12,7 @@ export * from './theme'
 export * from './markdown'
 export * from './chat'
 export * from './ui'
+export type { KotoSortOrder, KotoTableSort } from './core'
 export { KotoResolver }
 
 const KotoMarkdownViewInstalled = withInstall(Markdown.KotoMarkdownView, 'KotoMarkdownView')
