@@ -19,13 +19,14 @@
   margin: 1.15em 0 0.5em;
 }
 .koto-prose h1 { font-size: 1.4em; }
-.koto-prose h2 { font-size: 1.2em; padding-bottom: 0.25em; border-bottom: 1px solid var(--koto-border-soft, #efeff1); }
+.koto-prose h2 { font-size: 1.2em; border-top: 0; padding-top: 0; padding-bottom: 0.25em; border-bottom: 1px solid var(--koto-border-soft, #efeff1); }
 .koto-prose h3 { font-size: 1.06em; }
 
-.koto-prose p { margin: 0.6em 0; }
+.koto-prose p { margin: 0.6em 0; line-height: inherit; font-size: inherit; }
 .koto-prose ul,
 .koto-prose ol { margin: 0.6em 0; padding-left: 1.5em; }
 .koto-prose li { margin: 0.22em 0; }
+.koto-prose li + li { margin-top: 0.22em; }
 .koto-prose a { color: var(--koto-accent-text, #2b52c7); text-decoration: underline; text-underline-offset: 2px; }
 
 .koto-prose blockquote {
@@ -35,6 +36,10 @@
   background: var(--koto-soft, #fafafa);
   color: var(--koto-muted, #71717a);
   border-radius: 0 6px 6px 0;
+}
+.koto-prose blockquote > p {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .koto-prose img {
@@ -50,6 +55,7 @@
   border-radius: 4px;
   background: var(--koto-inline-code-bg, #f4f4f5);
   color: var(--koto-inline-code-fg, #18181b);
+  transition: none;
 }
 
 .koto-table-wrap {
@@ -60,15 +66,24 @@
   border-radius: 8px;
 }
 .koto-prose table {
+  display: table;
   width: 100%;
+  margin: 0;
   border-collapse: collapse;
   font-size: 0.86rem;
+}
+.koto-prose tr {
+  background: transparent;
+  border-top: 0;
+  transition: none;
 }
 .koto-prose th,
 .koto-prose td {
   padding: 0.48rem 0.75rem;
+  border: 0;
   border-bottom: 1px solid var(--koto-border-soft, #efeff1);
   text-align: left;
+  font-size: inherit;
 }
 .koto-prose th {
   background: var(--koto-th-bg, #f9fafb);
@@ -138,20 +153,29 @@ html.dark .koto-shiki-pre span[style*="--shiki-dark"] {
   font-weight: var(--shiki-dark-font-weight) !important;
 }
 
-/* KaTeX 公式块（与流式 .koto-math-stage 视觉统一，冻结后无边框跳变） */
+/* KaTeX 公式块（与流式 .koto-math-stage 几何与视觉完全统一，冻结或切换后 0px 跳变） */
 .koto-math-block {
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  justify-items: center;
   margin: 0.75em 0;
+  min-height: 56px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.75rem 1rem;
+  padding: 1.1rem 1rem;
   border: 1px solid var(--koto-border-soft, #efeff1);
   border-radius: 8px;
   background: var(--koto-soft, #fafafa);
   text-align: center;
 }
+.koto-math-block > .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
 .koto-math-inline {
   display: inline-block;
-  vertical-align: middle;
 }
 
 /* Mermaid 容器 */
@@ -221,6 +245,21 @@ html.dark .koto-shiki-pre span[style*="--shiki-dark"] {
   50% { opacity: 0.18; }
 }
 
+@keyframes kotoFrameEnter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.koto-frame-enter {
+  animation: kotoFrameEnter 280ms ease-out both;
+}
+
 .koto-reveal-span {
   display: inline;
   animation: kotoSilkReveal var(--koto-stream-reveal-ms, 480ms) linear both;
@@ -248,6 +287,7 @@ html.dark .koto-shiki-pre span[style*="--shiki-dark"] {
 
 /* Block math optical cross-dissolve stage */
 .koto-math-stage {
+  box-sizing: border-box;
   position: relative;
   display: grid;
   align-items: center;
@@ -260,6 +300,11 @@ html.dark .koto-shiki-pre span[style*="--shiki-dark"] {
   overflow: hidden;
   min-height: 56px;
   transition: height 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.koto-math-block .katex-display,
+.koto-math-stage .katex-display {
+  margin: 0;
 }
 
 .koto-math-stage-layer {
@@ -314,6 +359,7 @@ html.dark .koto-shiki-pre span[style*="--shiki-dark"] {
 
 @media (prefers-reduced-motion: reduce) {
   .koto-reveal-span,
+  .koto-frame-enter,
   .koto-stream-cursor,
   .koto-math-inline-dissolve {
     animation: none !important;
