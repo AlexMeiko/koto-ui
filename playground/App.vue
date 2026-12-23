@@ -11,9 +11,16 @@ import {
   KotoChatTimeline,
   KotoConfirmDialog,
   KotoDataTable,
+  KotoDescriptionGrid,
+  KotoDescriptionItem,
+  KotoDetailState,
+  KotoFilterBar,
+  KotoFormActions,
   KotoImageLightbox,
   KotoMarkdownView,
+  KotoModal,
   KotoPageHeader,
+  KotoSwitchField,
   KotoTagMultiSelect,
   KotoToastContainer,
   reduceAgentStreamEvent,
@@ -30,6 +37,40 @@ const activeTab = ref('workbench')
 const collapsed = ref(false)
 const selectedTags = ref<Array<number | string>>([1, 3])
 const lightboxOpen = ref(false)
+const filterKw = ref('')
+const filterKind = ref('')
+const switchNotify = ref(true)
+const switchDangerLock = ref(false)
+const detailDemoState = ref<'ready' | 'loading' | 'error' | 'empty'>('ready')
+const modalOpen = ref(false)
+const formSaving = ref(false)
+const formDirty = ref(true)
+
+const filteredDemoRows = computed(() =>
+  demoRows.filter((r) => {
+    if (filterKind.value && r.kind !== filterKind.value) return false
+    const kw = filterKw.value.trim().toLowerCase()
+    if (!kw) return true
+    return `${r.name} ${r.desc}`.toLowerCase().includes(kw)
+  }),
+)
+
+const activeFilterCount = computed(() => (filterKw.value.trim() ? 1 : 0) + (filterKind.value ? 1 : 0))
+
+function resetWorkbenchFilters() {
+  filterKw.value = ''
+  filterKind.value = ''
+}
+
+function simulateFormSave() {
+  formSaving.value = true
+  setTimeout(() => {
+    formSaving.value = false
+    formDirty.value = false
+    modalOpen.value = false
+    ui.toast.success('已保存配置')
+  }, 800)
+}
 
 const navItems: KotoNavItem[] = [
   { key: 'workbench', label: '后台套件演示', icon: LayoutDashboard, group: '核心能力' },
@@ -118,24 +159,66 @@ async function testConfirm() {
     <div v-if="activeTab === 'workbench'" style="display: flex; flex-direction: column; gap: 1rem;">
       <KotoPageHeader title="koto-ui 企业后台与 AI 聊天套件" subtitle="零 Tailwind 运行时依赖 · 独立作用域 CSS · 支持多入口按需引入">
         <template #actions>
+          <KotoButton size="sm" @click="modalOpen = true">防误关弹窗</KotoButton>
           <KotoButton size="sm" @click="testConfirm">测试确认框</KotoButton>
           <KotoButton size="sm" variant="primary" @click="ui.toast.success('Toast 提示生效！')">测试通知</KotoButton>
         </template>
       </KotoPageHeader>
 
-      <KotoDataTable
-        :columns="[
-          { key: 'name', label: '子入口', width: '180px' },
-          { key: 'kind', label: '分层', width: '110px' },
-          { key: 'desc', label: '核心能力' },
-        ]"
-        :rows="demoRows"
-        :total="demoRows.length"
+      <KotoFilterBar
+        v-model="filterKw"
+        :active-count="activeFilterCount"
+        placeholder="筛选模块名称或能力（Esc 一键清空）…"
+        @reset="resetWorkbenchFilters"
       >
-        <template #cell-kind="{ value }">
-          <KotoBadge tone="primary">{{ value }}</KotoBadge>
-        </template>
-      </KotoDataTable>
+        <select v-model="filterKind" class="koto-input koto-input--sm" style="width: auto; padding-left: 10px;">
+          <option value="">全部分层</option>
+          <option value="Pure TS">Pure TS</option>
+          <option value="TS + Vue">TS + Vue</option>
+          <option value="Vue 3">Vue 3</option>
+        </select>
+      </KotoFilterBar>
+
+      <KotoDetailState
+        :loading="detailDemoState === 'loading'"
+        :error="detailDemoState === 'error' ? '模拟上游服务返回 502，数据未丢失' : ''"
+        :empty="detailDemoState === 'empty'"
+        @retry="detailDemoState = 'ready'"
+      >
+        <KotoDataTable
+          :columns="[
+            { key: 'name', label: '子入口', width: '180px' },
+            { key: 'kind', label: '分层', width: '110px' },
+            { key: 'desc', label: '核心能力' },
+          ]"
+          :rows="filteredDemoRows"
+          :total="filteredDemoRows.length"
+        >
+          <template #cell-kind="{ value }">
+            <KotoBadge tone="primary">{{ value }}</KotoBadge>
+          </template>
+        </KotoDataTable>
+      </KotoDetailState>
+
+      <KotoDescriptionGrid :columns="3" variant="card">
+        <KotoDescriptionItem label="包名称" value="koto-ui" mono copyable @copied="ui.toast.success('已复制包名')" />
+        <KotoDescriptionItem label="开源协议" value="Apache-2.0" />
+        <KotoDescriptionItem label="备注说明" :value="null" empty-text="暂未填写备注" />
+      </KotoDescriptionGrid>
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem;">
+        <KotoSwitchField
+          v-model="switchNotify"
+          label="整行可点击开关（默认）"
+          description="点击整行卡片或标题都能切换，行内链接自动防误触"
+        />
+        <KotoSwitchField
+          v-model="switchDangerLock"
+          :clickable-row="false"
+          label="高危配置开关（仅按钮可点）"
+          description="设置 clickable-row=false，避免浏览/选字时误切"
+        />
+      </div>
 
       <KotoTagMultiSelect
         v-model="selectedTags"
@@ -219,6 +302,27 @@ async function testConfirm() {
     download-name="vue-logo.svg"
     @close="lightboxOpen = false"
   />
+  <KotoModal
+    :open="modalOpen"
+    title="编辑项目配置"
+    subtitle="已开启遮罩防误关：点击外部暗色遮罩会轻抖提示而不会丢失输入"
+    :close-on-backdrop="false"
+    @close="modalOpen = false"
+    @backdrop-blocked="ui.toast.info('表单未保存，请点击保存或取消')"
+  >
+    <p style="margin: 0; font-size: 13px; color: var(--koto-muted);">
+      移动端自动以贴底卡片显示；桌面端居中展示，表单底栏在保存中会自动锁定取消按钮。
+    </p>
+    <template #footer>
+      <KotoFormActions
+        :loading="formSaving"
+        :dirty="formDirty"
+        shortcut-hint="Ctrl+↵"
+        @cancel="modalOpen = false"
+        @submit="simulateFormSave"
+      />
+    </template>
+  </KotoModal>
   <KotoConfirmDialog />
   <KotoToastContainer />
 </template>

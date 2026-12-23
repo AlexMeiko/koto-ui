@@ -10,7 +10,7 @@ export interface KotoTableColumn<Row = Record<string, any>> {
   format?: (row: Row) => string
 }
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     columns: KotoTableColumn<T>[]
     rows: T[]
@@ -44,8 +44,16 @@ const emit = defineEmits<{
   'row-click': [row: T]
 }>()
 
+const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, label, [data-koto-no-row-click]'
+
 const alignClass = (align?: string) =>
   align === 'right' ? 'koto-align-right' : align === 'center' ? 'koto-align-center' : ''
+
+function handleRowClick(event: MouseEvent, row: T) {
+  if (!props.rowClickable) return
+  if (event.target instanceof HTMLElement && event.target.closest(INTERACTIVE_SELECTOR)) return
+  emit('row-click', row)
+}
 </script>
 
 <template>
@@ -54,6 +62,9 @@ const alignClass = (align?: string) =>
       <slot name="toolbar" />
     </div>
     <div class="koto-table-scroll">
+      <div v-if="loading && rows.length > 0" class="koto-table-progress" role="progressbar" aria-label="刷新中">
+        <div class="koto-table-progress-bar" />
+      </div>
       <table :class="['koto-table', { 'koto-table--compact': compact }]">
         <thead>
           <tr>
@@ -67,7 +78,7 @@ const alignClass = (align?: string) =>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody :class="{ 'is-refreshing': loading && rows.length > 0 }">
           <tr v-if="loading && rows.length === 0">
             <td :colspan="columns.length" class="koto-align-center" style="padding: 2.25rem 1rem; color: var(--koto-muted);">
               <Loader2 class="koto-icon-md koto-spin" style="vertical-align: middle; margin-right: 6px;" />
@@ -84,7 +95,7 @@ const alignClass = (align?: string) =>
             v-for="(row, idx) in rows"
             :key="(row[rowKey] as string | number) ?? idx"
             :class="{ 'is-clickable': rowClickable }"
-            @click="rowClickable && emit('row-click', row)"
+            @click="handleRowClick($event, row)"
           >
             <td v-for="col in columns" :key="col.key" :class="alignClass(col.align)">
               <slot :name="`cell-${col.key}`" :row="row" :value="row[col.key]">

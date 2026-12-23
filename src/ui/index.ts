@@ -9,8 +9,13 @@ import _KotoButton from './components/KotoButton.vue'
 import _KotoConfirmDialog from './components/KotoConfirmDialog.vue'
 import _KotoCopyCodeBox from './components/KotoCopyCodeBox.vue'
 import _KotoDataTable from './components/KotoDataTable.vue'
+import _KotoDescriptionGrid from './components/KotoDescriptionGrid.vue'
+import _KotoDescriptionItem from './components/KotoDescriptionItem.vue'
+import _KotoDetailState from './components/KotoDetailState.vue'
 import _KotoDrawer from './components/KotoDrawer.vue'
 import _KotoEmptyState from './components/KotoEmptyState.vue'
+import _KotoFilterBar from './components/KotoFilterBar.vue'
+import _KotoFormActions from './components/KotoFormActions.vue'
 import _KotoFormField from './components/KotoFormField.vue'
 import _KotoImageLightbox from './components/KotoImageLightbox.vue'
 import _KotoModal from './components/KotoModal.vue'
@@ -20,6 +25,7 @@ import _KotoProgressBar from './components/KotoProgressBar.vue'
 import _KotoSearchInput from './components/KotoSearchInput.vue'
 import _KotoSegmentedTabs from './components/KotoSegmentedTabs.vue'
 import _KotoSwitch from './components/KotoSwitch.vue'
+import _KotoSwitchField from './components/KotoSwitchField.vue'
 import _KotoTagMultiSelect from './components/KotoTagMultiSelect.vue'
 import _KotoToastContainer from './components/KotoToastContainer.vue'
 
@@ -30,8 +36,13 @@ export const KotoButton = withInstall(_KotoButton, 'KotoButton')
 export const KotoConfirmDialog = withInstall(_KotoConfirmDialog, 'KotoConfirmDialog')
 export const KotoCopyCodeBox = withInstall(_KotoCopyCodeBox, 'KotoCopyCodeBox')
 export const KotoDataTable = withInstall(_KotoDataTable, 'KotoDataTable')
+export const KotoDescriptionGrid = withInstall(_KotoDescriptionGrid, 'KotoDescriptionGrid')
+export const KotoDescriptionItem = withInstall(_KotoDescriptionItem, 'KotoDescriptionItem')
+export const KotoDetailState = withInstall(_KotoDetailState, 'KotoDetailState')
 export const KotoDrawer = withInstall(_KotoDrawer, 'KotoDrawer')
 export const KotoEmptyState = withInstall(_KotoEmptyState, 'KotoEmptyState')
+export const KotoFilterBar = withInstall(_KotoFilterBar, 'KotoFilterBar')
+export const KotoFormActions = withInstall(_KotoFormActions, 'KotoFormActions')
 export const KotoFormField = withInstall(_KotoFormField, 'KotoFormField')
 export const KotoImageLightbox = withInstall(_KotoImageLightbox, 'KotoImageLightbox')
 export const KotoModal = withInstall(_KotoModal, 'KotoModal')
@@ -41,6 +52,7 @@ export const KotoProgressBar = withInstall(_KotoProgressBar, 'KotoProgressBar')
 export const KotoSearchInput = withInstall(_KotoSearchInput, 'KotoSearchInput')
 export const KotoSegmentedTabs = withInstall(_KotoSegmentedTabs, 'KotoSegmentedTabs')
 export const KotoSwitch = withInstall(_KotoSwitch, 'KotoSwitch')
+export const KotoSwitchField = withInstall(_KotoSwitchField, 'KotoSwitchField')
 export const KotoTagMultiSelect = withInstall(_KotoTagMultiSelect, 'KotoTagMultiSelect')
 export const KotoToastContainer = withInstall(_KotoToastContainer, 'KotoToastContainer')
 
@@ -52,8 +64,13 @@ const UI_COMPONENTS = {
   ConfirmDialog: KotoConfirmDialog,
   CopyCodeBox: KotoCopyCodeBox,
   DataTable: KotoDataTable,
+  DescriptionGrid: KotoDescriptionGrid,
+  DescriptionItem: KotoDescriptionItem,
+  DetailState: KotoDetailState,
   Drawer: KotoDrawer,
   EmptyState: KotoEmptyState,
+  FilterBar: KotoFilterBar,
+  FormActions: KotoFormActions,
   FormField: KotoFormField,
   ImageLightbox: KotoImageLightbox,
   Modal: KotoModal,
@@ -63,6 +80,7 @@ const UI_COMPONENTS = {
   SearchInput: KotoSearchInput,
   SegmentedTabs: KotoSegmentedTabs,
   Switch: KotoSwitch,
+  SwitchField: KotoSwitchField,
   TagMultiSelect: KotoTagMultiSelect,
   ToastContainer: KotoToastContainer,
 }
@@ -88,6 +106,9 @@ export type { LightboxImageItem } from './components/KotoImageLightbox.vue'
 export type { KotoBadgeTone } from './components/KotoBadge.vue'
 export type { KotoTabOption } from './components/KotoSegmentedTabs.vue'
 export type { KotoTableColumn } from './components/KotoDataTable.vue'
+export type { KotoDescriptionVariant } from './components/KotoDescriptionGrid.vue'
+export type { KotoFilterMobileMode } from './components/KotoFilterBar.vue'
+export type { KotoModalMobilePlacement } from './components/KotoModal.vue'
 export type { KotoTagOption } from './components/KotoTagMultiSelect.vue'
 export type { KotoNavItem } from './components/KotoAppShell.vue'
 

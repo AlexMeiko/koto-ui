@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Check, X } from 'lucide-vue-next'
 import KotoSearchInput from './KotoSearchInput.vue'
 
 export interface KotoTagOption {
@@ -20,14 +21,17 @@ const props = withDefaults(
     emptyText?: string
     noMatchText?: string
     unit?: string
+    /** 已选快捷移除胶囊条（默认 true，有选中项时展示） */
+    showSelectedBar?: boolean
   }>(),
   {
     disabled: false,
     searchable: true,
-    searchPlaceholder: '输入关键词快速筛选…',
+    searchPlaceholder: '输入关键词快速筛选，回车切换首项…',
     emptyText: '暂无可选项',
     noMatchText: '未找到匹配项',
     unit: '项',
+    showSelectedBar: true,
   },
 )
 
@@ -38,6 +42,13 @@ const emit = defineEmits<{
 
 const keyword = ref('')
 const selectedSet = computed(() => new Set(props.modelValue))
+
+const selectedOptions = computed(() => {
+  const byId = new Map(props.options.map((opt) => [opt.id, opt]))
+  return props.modelValue
+    .map((id) => byId.get(id))
+    .filter((opt): opt is KotoTagOption => Boolean(opt))
+})
 
 const filteredList = computed(() => {
   const tokens = keyword.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -65,6 +76,12 @@ function toggle(id: number | string) {
   emit('change', next)
 }
 
+function toggleFirstMatch() {
+  if (props.disabled || !keyword.value.trim()) return
+  const first = filteredList.value[0]
+  if (first) toggle(first.id)
+}
+
 function clearSelection() {
   if (props.disabled || props.modelValue.length === 0) return
   emit('update:modelValue', [])
@@ -83,6 +100,7 @@ function clearSelection() {
         :disabled="disabled"
         :placeholder="searchPlaceholder"
         style="flex: 1; min-width: 0;"
+        @search="toggleFirstMatch"
       />
       <div class="koto-tagselect-meta">
         <span>已选 {{ modelValue.length }} {{ unit }}</span>
@@ -97,16 +115,32 @@ function clearSelection() {
       </div>
     </div>
 
+    <div v-if="showSelectedBar && selectedOptions.length > 0" class="koto-tagselect-selected">
+      <span v-for="opt in selectedOptions" :key="opt.id" class="koto-tag-selected-pill">
+        <span>{{ opt.label }}</span>
+        <button
+          v-if="!disabled"
+          type="button"
+          class="koto-tag-selected-remove"
+          :aria-label="`移除 ${opt.label}`"
+          @click="toggle(opt.id)"
+        >
+          <X class="koto-icon-xs" />
+        </button>
+      </span>
+    </div>
+
     <div class="koto-tagselect-list">
       <button
-        v-for="opt in filteredList"
+        v-for="(opt, idx) in filteredList"
         :key="opt.id"
         type="button"
         :disabled="disabled"
         :aria-pressed="selectedSet.has(opt.id)"
-        :class="['koto-tag-chip', { 'is-selected': selectedSet.has(opt.id) }]"
+        :class="['koto-tag-chip', { 'is-selected': selectedSet.has(opt.id), 'is-enter-target': idx === 0 && Boolean(keyword.trim()) }]"
         @click="toggle(opt.id)"
       >
+        <Check v-if="selectedSet.has(opt.id)" class="koto-icon-xs" />
         <span>{{ opt.label }}</span>
       </button>
       <p v-if="filteredList.length === 0" style="width: 100%; text-align: center; font-size: 12px; margin: 4px 0; color: var(--koto-muted);">

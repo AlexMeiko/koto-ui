@@ -7,13 +7,26 @@ const props = withDefaults(
   defineProps<{
     open: boolean
     title?: string
+    subtitle?: string
     side?: 'left' | 'right'
     size?: 'sm' | 'md' | 'lg'
+    closeOnBackdrop?: boolean
   }>(),
-  { title: '', side: 'right', size: 'md' },
+  { title: '', subtitle: '', side: 'right', size: 'md', closeOnBackdrop: true },
 )
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  'backdrop-blocked': []
+}>()
+
+function handleBackdropDown() {
+  if (props.closeOnBackdrop) {
+    emit('close')
+  } else {
+    emit('backdrop-blocked')
+  }
+}
 
 useOverlayStack(() => props.open, () => emit('close'))
 </script>
@@ -23,14 +36,20 @@ useOverlayStack(() => props.open, () => emit('close'))
     <div
       v-if="open"
       :class="['koto-drawer-backdrop', { 'is-left': side === 'left' }]"
-      @mousedown.self="emit('close')"
+      @mousedown.self="handleBackdropDown"
     >
       <div role="dialog" aria-modal="true" :class="['koto-drawer', `koto-drawer--${size}`]">
         <div class="koto-modal-head">
-          <h3 class="koto-modal-title">{{ title }}</h3>
-          <KotoButton variant="ghost" size="xs" icon aria-label="关闭" @click="emit('close')">
-            <X class="koto-icon-md" />
-          </KotoButton>
+          <div class="koto-modal-head-text">
+            <h3 class="koto-modal-title">{{ title }}</h3>
+            <p v-if="subtitle" class="koto-modal-subtitle">{{ subtitle }}</p>
+          </div>
+          <div class="koto-modal-head-actions">
+            <slot name="header-extra" />
+            <KotoButton variant="ghost" size="xs" icon aria-label="关闭" @click="emit('close')">
+              <X class="koto-icon-md" />
+            </KotoButton>
+          </div>
         </div>
         <div class="koto-modal-body">
           <slot />

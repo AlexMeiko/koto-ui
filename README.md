@@ -100,7 +100,7 @@ const api = createHttpClient({ baseUrl: '/api/v1', getToken: () => localStorage.
 | `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（兼容 Go/DRF）、`createLatestRequestGuard`、格式化/HTML/chunk 自愈 | 零依赖 |
 | `koto-ui/chat` | `AgentStreamFrame` 契约、`reduceAgentStreamEvent`、`createChatTransport`（WS 心跳 + 自动 SSE 降级）、`useAgentStream`、`useFileDropUpload`、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + 组件 Vue 3 |
 | `koto-ui/markdown` | Shiki 按需 39 语言双主题引擎、本地安全 KaTeX 插件、可插拔 Mermaid、`KotoMarkdownView`（含点击图片灯箱与自定义 `linkInterceptor`） | 内核纯 TS + 组件 Vue 3 |
-| `koto-ui/ui` | `KotoButton` / `KotoBadge` / `KotoSwitch` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoToastContainer` / `KotoImageLightbox` / `KotoDataTable` / `KotoPagination` / `KotoTagMultiSelect` / `KotoAppShell` + `useOverlayStack` / `usePagedTable` / `useSplitPane` / `useKotoUi` | Vue 3 |
+| `koto-ui/ui` | `KotoButton` / `KotoBadge` / `KotoSwitch` / `KotoSwitchField` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoToastContainer` / `KotoImageLightbox` / `KotoDataTable` / `KotoPagination` / `KotoFilterBar` / `KotoDescriptionGrid` / `KotoDetailState` / `KotoFormActions` / `KotoTagMultiSelect` / `KotoAppShell` + `useOverlayStack` / `usePagedTable` / `useSplitPane` / `useKotoUi` | Vue 3 |
 | `koto-ui/theme` | `useKotoTheme` / `createKotoTheme`（自动协同 `html.dark`、`data-theme` 与缩放比例） | Vue 3 |
 | `koto-ui/resolver` | `KotoResolver()`（适配 `unplugin-vue-components`） | 零依赖 |
 

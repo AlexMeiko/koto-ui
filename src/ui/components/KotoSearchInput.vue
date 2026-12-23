@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Search, X } from 'lucide-vue-next'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     modelValue: string
     placeholder?: string
@@ -21,6 +21,12 @@ const emit = defineEmits<{
   'update:modelValue': [val: string]
   search: [val: string]
 }>()
+
+function clearInput() {
+  if (!props.clearable || props.disabled || !props.modelValue) return
+  emit('update:modelValue', '')
+  emit('search', '')
+}
 </script>
 
 <template>
@@ -34,13 +40,14 @@ const emit = defineEmits<{
       :class="['koto-input', `koto-input--${size}`]"
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)"
       @keydown.enter="emit('search', modelValue)"
+      @keydown.esc.stop="clearInput"
     />
     <button
       v-if="clearable && modelValue && !disabled"
       type="button"
       class="koto-search-clear"
       aria-label="清空搜索"
-      @click="emit('update:modelValue', ''); emit('search', '')"
+      @click="clearInput"
     >
       <X class="koto-icon-xs" />
     </button>
