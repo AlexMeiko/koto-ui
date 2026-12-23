@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   ApiError,
+  buildSortStateMap,
+  compareSortValues,
   createHttpClient,
   createLatestRequestGuard,
   escapeHtml,
   formatBytes,
   formatDuration,
   formatTokensCompact,
+  getNextSortOrder,
   hasVisibleHtml,
   isStaleChunkError,
   normalizePaginated,
+  parseOrderingParam,
   stripHtml,
+  toggleSortState,
+  toOrderingParam,
 } from './index'
 
 describe('koto-ui/core', () => {
@@ -101,5 +107,72 @@ describe('koto-ui/core', () => {
     expect(hasVisibleHtml('<p><br></p>')).toBe(false)
     expect(hasVisibleHtml('<p><img src="a.png"></p>')).toBe(true)
     expect(isStaleChunkError(new Error('Failed to fetch dynamically imported module'))).toBe(true)
+  })
+
+  it('serializes and parses DRF/Go ordering params round-trip and enforces NULLS LAST comparison', () => {
+    const sorts = [
+      { key: 'is_mine', order: 'desc' as const },
+      { key: 'priority', order: 'desc' as const },
+      { key: 'due_date', order: 'asc' as const },
+      { key: 'created_time', order: 'desc' as const },
+    ]
+    const param = toOrderingParam(sorts)
+    expect(param).toBe('-is_mine,-priority,due_date,-created_time')
+    expect(parseOrderingParam(param)).toEqual(sorts)
+
+    expect(toOrderingParam(null)).toBeUndefined()
+    expect(toOrderingParam([])).toBeUndefined()
+    expect(toOrderingParam({ key: 'score', order: 'asc' })).toBe('score')
+    expect(parseOrderingParam('')).toEqual([])
+    expect(parseOrderingParam('  +name , -priority , name , - ')).toEqual([
+      { key: 'name', order: 'asc' },
+      { key: 'priority', order: 'desc' },
+    ])
+
+    // NULLS LAST in both asc and desc
+    expect(compareSortValues(null, '2026-01-01', 'asc')).toBeGreaterThan(0)
+    expect(compareSortValues(null, '2026-01-01', 'desc')).toBeGreaterThan(0)
+    expect(compareSortValues('', 10, 'asc')).toBeGreaterThan(0)
+    expect(compareSortValues(undefined, 10, 'desc')).toBeGreaterThan(0)
+    expect(compareSortValues(null, undefined, 'desc')).toBe(0)
+    expect(compareSortValues(2, 10, 'asc')).toBeLessThan(0)
+    expect(compareSortValues(Infinity, Infinity, 'asc')).toBe(0)
+    expect(compareSortValues('2026-01-02', '2026-01-10', 'desc')).toBeGreaterThan(0)
+    // Date-only and local-datetime sort consistently in local timezone
+    expect(compareSortValues('2026-12-20', '2026-12-20 01:00:00', 'asc')).toBeLessThan(0)
+  })
+
+  it('enforces strict transitivity on mixed decimals/strings and supports pure sort state helpers', () => {
+    // T1 regression: mixed numbers and numeric strings MUST satisfy strict weak order transitivity
+    const [a, b, c] = [1.11, 1.5, '1.7']
+    expect(compareSortValues(a, b)).toBeLessThan(0)
+    expect(compareSortValues(b, c)).toBeLessThan(0)
+    expect(compareSortValues(a, c)).toBeLessThan(0)
+
+    // Mixed numeric vs non-numeric string also satisfies transitivity
+    expect(compareSortValues(1.11, 'v1.7')).toBeLessThan(0)
+    expect(compareSortValues(1.5, 'v1.7')).toBeLessThan(0)
+
+    // R8 regression: >2^53 integer ID strings keep exact BigInt precision & transitivity with floats
+    expect(compareSortValues('9007199254740993', '9007199254740992')).toBeGreaterThan(0)
+    expect(compareSortValues(9007199254740992, '9007199254740993')).toBeLessThan(0)
+    expect(compareSortValues(1.5, '9007199254740993')).toBeLessThan(0)
+    expect(compareSortValues('1', 1.5)).toBeLessThan(0)
+    expect(compareSortValues(-2, -1.5)).toBeLessThan(0)
+    expect(compareSortValues(-1, -1.5)).toBeGreaterThan(0)
+
+    // T2 regression: sortDirections starting with null advances cleanly on first click
+    expect(getNextSortOrder(null, { sortDirections: [null, 'asc', 'desc'] })).toBe('asc')
+    expect(getNextSortOrder('asc', { sortDirections: [null, 'asc', 'desc'] })).toBe('desc')
+    expect(getNextSortOrder('desc', { sortDirections: [null, 'asc', 'desc'] })).toBeNull()
+
+    const multi = toggleSortState([{ key: 'priority', order: 'desc' }], 'due_date', 'asc', true)
+    expect(multi).toEqual([
+      { key: 'priority', order: 'desc' },
+      { key: 'due_date', order: 'asc' },
+    ])
+    const map = buildSortStateMap(multi)
+    expect(map.get('priority')).toEqual({ order: 'desc', rank: 1 })
+    expect(map.get('due_date')).toEqual({ order: 'asc', rank: 2 })
   })
 })
