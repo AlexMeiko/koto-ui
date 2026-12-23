@@ -2,7 +2,8 @@
 import MarkdownIt from 'markdown-it'
 import { isMermaidSource } from './mermaid'
 import { hydrateKatexHtml, markdownItMathPlugin } from './math'
-import { highlightPendingCodeBlocks, hydrateShikiHtmlSync } from './shiki'
+import { restoreUnparsedPendingMath } from './mathMarkers'
+import { highlightPendingCodeBlocks, hydrateShikiHtmlSync, onShikiLanguageLoaded } from './shiki'
 
 export interface MarkdownTocHeading {
   id: string
@@ -23,29 +24,43 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-const sharedMd = new MarkdownIt({
-  html: true,
-  linkify: true,
-  breaks: true,
-  highlight(str: string, lang: string): string {
-    const normLang = (lang || '').trim().toLowerCase().split(/\s+/)[0] || ''
-    if (normLang === 'mermaid' || (!normLang && isMermaidSource(str))) {
-      return `<pre class="koto-mermaid-source"><code class="language-mermaid">${sharedMd.utils.escapeHtml(str)}</code></pre>`
-    }
-    const langAttr = sharedMd.utils.escapeHtml(normLang)
-    const langClass = normLang ? ` class="language-${langAttr}"` : ''
-    return `<pre class="koto-code-source" data-code-lang="${langAttr}"><code${langClass}>${sharedMd.utils.escapeHtml(str)}</code></pre>`
-  },
-})
-sharedMd.use(markdownItMathPlugin)
-sharedMd.linkify.set({ fuzzyLink: false, fuzzyIP: false })
+function createSharedMarkdown(allowHtml: boolean): MarkdownIt {
+  const md = new MarkdownIt({
+    html: allowHtml,
+    linkify: true,
+    breaks: true,
+    highlight(str: string, lang: string): string {
+      const normLang = (lang || '').trim().toLowerCase().split(/\s+/)[0] || ''
+      if (normLang === 'mermaid' || (!normLang && isMermaidSource(str))) {
+        return `<pre class="koto-mermaid-source"><code class="language-mermaid">${md.utils.escapeHtml(str)}</code></pre>`
+      }
+      const langAttr = md.utils.escapeHtml(normLang)
+      const langClass = normLang ? ` class="language-${langAttr}"` : ''
+      return `<pre class="koto-code-source" data-code-lang="${langAttr}"><code${langClass}>${md.utils.escapeHtml(str)}</code></pre>`
+    },
+  })
+  md.use(markdownItMathPlugin)
+  md.linkify.set({ fuzzyLink: false, fuzzyIP: false })
+  md.renderer.rules.table_open = () => '<div class="koto-table-wrap"><table>\n'
+  md.renderer.rules.table_close = () => '</table></div>\n'
+  return md
+}
+
+const sharedMd = createSharedMarkdown(true)
+const sharedMdNoHtml = createSharedMarkdown(false)
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DOMPurify from 'dompurify'
 import { isDocumentDark } from '../theme'
 import { renderMermaidInContainer, type MermaidConfig } from './mermaid'
+import {
+  KotoStreamingMarkdownEngine,
+  resolveStreamRevealMs,
+  type KotoStreamRevealPreset,
+  type KotoStreamRevealStyle,
+} from './streamEngine'
 import KotoImageLightbox from '../ui/components/KotoImageLightbox.vue'
 
 const props = withDefaults(
@@ -59,6 +74,18 @@ const props = withDefaults(
     linkInterceptor?: (href: string, anchor: HTMLAnchorElement, ev: MouseEvent) => boolean | void
     copyLabel?: string
     copiedLabel?: string
+    /** 开启非阻塞流式增量渲染（长拖尾渐显 / 打字机 / 无效果） */
+    streaming?: boolean
+    /** 流式渐显时长预设：fast(300ms) | elegant(480ms 默认) | soft(660ms) */
+    streamRevealPreset?: KotoStreamRevealPreset
+    /** 自定义流式渐显时长（ms），优先级高于 streamRevealPreset */
+    streamRevealMs?: number
+    /** silk 模式下初始高斯模糊强度（px），默认 2 */
+    streamBlurPx?: number
+    /** 流式呈现效果：'silk' | 'wash' | 'typewriter' | 'none'，也支持自定义 CSS 名称 */
+    streamStyle?: KotoStreamRevealStyle
+    /** 是否显示尾部光标；留空时仅 typewriter 模式默认开启 */
+    streamCursor?: boolean
   }>(),
   {
     allowHtml: true,
@@ -69,6 +96,12 @@ const props = withDefaults(
     linkInterceptor: undefined,
     copyLabel: '复制',
     copiedLabel: '已复制',
+    streaming: false,
+    streamRevealPreset: 'elegant',
+    streamRevealMs: undefined,
+    streamBlurPx: 2,
+    streamStyle: 'silk',
+    streamCursor: undefined,
   },
 )
 
@@ -78,9 +111,16 @@ const emit = defineEmits<{
 }>()
 
 const rootRef = ref<HTMLElement | null>(null)
+const streamRootRef = ref<HTMLElement | null>(null)
 const lightboxSrc = ref<string | null>(null)
 const lightboxTitle = ref('图片预览')
+const hasStreamed = ref(false)
 let renderSeq = 0
+let lastTocSig = ''
+let streamEngine: KotoStreamingMarkdownEngine | null = null
+let offShikiListener: (() => void) | null = null
+
+const effectiveRevealMs = computed(() => resolveStreamRevealMs(props.streamRevealMs, props.streamRevealPreset))
 
 function unwrapMarkdownInHtmlShell(raw: string): string | null {
   if (/<(h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|pre|code|img|a|strong|em|b|i|hr|iframe)\b/i.test(raw)) {
@@ -104,24 +144,62 @@ function unwrapMarkdownInHtmlShell(raw: string): string | null {
   return null
 }
 
-const rendered = computed(() => {
-  const raw = props.content || ''
-  if (!raw.trim()) return ''
-  const looksLikeHtml =
-    props.allowHtml
-    && /^\s*<(p|div|h[1-6]|ul|ol|table|blockquote|pre|img|br|span|strong|em|b|i|section|article|figure|hr)\b/i.test(raw)
+const HTML_SHELL_START_RE =
+  /^\s*<(p|div|h[1-6]|ul|ol|table|blockquote|pre|img|br|span|strong|em|b|i|section|article|figure|hr)\b/i
+
+function renderMarkdownToSafeHtml(
+  raw: string,
+  opts?: { allowHtmlShellUnwrap?: boolean; env?: Record<string, unknown>; isTail?: boolean },
+): string {
+  if (!raw || !raw.trim()) return ''
+  const allowUnwrap = opts?.allowHtmlShellUnwrap !== false
+  const mdEngine = props.allowHtml ? sharedMd : sharedMdNoHtml
+  const mdEnv: Record<string, unknown> = opts?.env ?? {}
+  if (opts?.isTail) {
+    mdEnv.__kotoStreamingTail = true
+  } else if ('__kotoStreamingTail' in mdEnv) {
+    delete mdEnv.__kotoStreamingTail
+  }
+  const looksLikeHtml = allowUnwrap && props.allowHtml && HTML_SHELL_START_RE.test(raw)
   let html: string
   if (looksLikeHtml) {
     const unwrapped = unwrapMarkdownInHtmlShell(raw)
-    html = unwrapped !== null ? sharedMd.render(unwrapped) : raw
+    html = unwrapped !== null ? mdEngine.render(unwrapped, mdEnv) : raw
   } else {
-    html = sharedMd.render(raw)
+    html = mdEngine.render(raw, mdEnv)
   }
-  const sanitized = DOMPurify.sanitize(`<div>${html}</div>`, {
-    ADD_ATTR: ['target', 'rel', 'class', 'id', 'data-math-display', 'data-code-lang'],
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed'],
-  })
-  return hydrateShikiHtmlSync(hydrateKatexHtml(sanitized), { copyLabel: props.copyLabel })
+
+  if (opts?.isTail) {
+    html = restoreUnparsedPendingMath(html)
+  }
+
+  // P0-4 fixed: Node SSR lacks window so DOMPurify v3 exports a factory without .sanitize
+  let cleanHtml: string
+  if (typeof DOMPurify?.sanitize === 'function') {
+    const sanitized = DOMPurify.sanitize(`<div>${html}</div>`, {
+      ADD_ATTR: ['target', 'rel', 'class', 'id', 'data-math-display', 'data-code-lang', 'data-koto-math-pending'],
+      FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed'],
+    })
+    if (typeof document !== 'undefined') {
+      const tpl = document.createElement('template')
+      tpl.innerHTML = sanitized
+      const only = tpl.content.childElementCount === 1 ? tpl.content.firstElementChild : null
+      cleanHtml = only && only.tagName === 'DIV' && only.attributes.length === 0 ? only.innerHTML : sanitized
+    } else {
+      cleanHtml = sanitized.startsWith('<div>') && sanitized.endsWith('</div>') ? sanitized.slice(5, -6) : sanitized
+    }
+  } else {
+    // Pure SSR fallback (no DOM): render via safe HTML-escaped markdown-it so SSR never throws or leaks raw HTML
+    cleanHtml = sharedMdNoHtml.render(raw, mdEnv)
+  }
+
+  return hydrateShikiHtmlSync(hydrateKatexHtml(cleanHtml), { copyLabel: props.copyLabel })
+}
+
+// Pure declarative path for static / SSR content (untouched when never streamed)
+const rendered = computed(() => {
+  if (hasStreamed.value) return ''
+  return renderMarkdownToSafeHtml(props.content || '')
 })
 
 function syncHeadingsAndEmit(el: HTMLElement): void {
@@ -143,6 +221,9 @@ function syncHeadingsAndEmit(el: HTMLElement): void {
     node.id = id
     list.push({ id, level, text })
   })
+  const sig = list.map((h) => `${h.level}:${h.id}:${h.text}`).join('|')
+  if (sig === lastTocSig) return
+  lastTocSig = sig
   emit('toc-change', list)
 }
 
@@ -194,7 +275,9 @@ function linkifyFileRefs(el: HTMLElement): void {
     const p = cur.parentElement
     if (
       p
-      && !p.closest('a, button, code, pre, svg, script, style, .koto-mermaid, .koto-code-header, .koto-math-block, .koto-math-inline, .katex, [data-koto-file]')
+      && !p.closest(
+        'a, button, code, pre, svg, script, style, .koto-mermaid, .koto-code-header, .koto-math-block, .koto-math-inline, .koto-math-stage, .katex, [data-koto-file], [data-koto-atomic]',
+      )
       && (cur.nodeValue || '').trim()
     ) {
       nodes.push(cur as Text)
@@ -317,17 +400,14 @@ function wrapTables(el: HTMLElement): void {
   })
 }
 
-async function syncAndRender(): Promise<void> {
+async function enhanceContainer(el: HTMLElement, opts?: { mermaid?: boolean }): Promise<void> {
   const seq = ++renderSeq
-  await nextTick()
-  const el = rootRef.value
-  if (!el || seq !== renderSeq) return
   wrapTables(el)
   syncHeadingsAndEmit(el)
   linkifyFileRefs(el)
   const isCancelled = () => seq !== renderSeq
   const tasks: Promise<void>[] = [highlightPendingCodeBlocks(el, { isCancelled })]
-  if (props.enableMermaid) {
+  if (props.enableMermaid && opts?.mermaid !== false) {
     tasks.push(
       renderMermaidInContainer(el, {
         isDark: isDocumentDark(),
@@ -339,7 +419,128 @@ async function syncAndRender(): Promise<void> {
   await Promise.all(tasks)
 }
 
-onMounted(() => void syncAndRender())
+async function syncStaticRender(): Promise<void> {
+  if (hasStreamed.value) return
+  const seq = ++renderSeq
+  await nextTick()
+  const el = rootRef.value
+  if (!el || seq !== renderSeq || hasStreamed.value) return
+  await enhanceContainer(el, { mermaid: true })
+}
+
+function ensureStreamEngine(): KotoStreamingMarkdownEngine | null {
+  const el = streamRootRef.value
+  if (!el) return null
+  if (streamEngine) return streamEngine
+
+  streamEngine = new KotoStreamingMarkdownEngine({
+    container: el,
+    renderHtml: (md, { isTail, isFullDoc, env }) =>
+      renderMarkdownToSafeHtml(md, { allowHtmlShellUnwrap: Boolean(isFullDoc && !isTail), env, isTail }),
+    needsFullStaticFinalize: (content) =>
+      Boolean(props.allowHtml && HTML_SHELL_START_RE.test(content) && unwrapMarkdownInHtmlShell(content) !== null),
+    revealMs: effectiveRevealMs.value,
+    revealBlurPx: props.streamBlurPx,
+    revealStyle: props.streamStyle,
+    showCursor: props.streamCursor,
+    onFrozenSegment: (nodes) => {
+      for (const n of nodes) {
+        if (n.nodeType === 1) {
+          const elem = n as HTMLElement
+          linkifyFileRefs(elem)
+          void highlightPendingCodeBlocks(elem)
+          if (props.enableMermaid) {
+            void renderMermaidInContainer(elem, {
+              isDark: isDocumentDark(),
+              mermaid: props.mermaidConfig,
+            })
+          }
+        }
+      }
+      if (streamRootRef.value) syncHeadingsAndEmit(streamRootRef.value)
+    },
+    onTailRendered: (tailEl) => {
+      // Proactively kick off lazy Shiki language loading without cancelling on rapid tokens
+      void highlightPendingCodeBlocks(tailEl)
+    },
+    onFinalize: (container) => {
+      void enhanceContainer(container, { mermaid: true })
+    },
+    onSettled: (container) => {
+      linkifyFileRefs(container)
+    },
+  })
+
+  if (!offShikiListener) {
+    offShikiListener = onShikiLanguageLoaded(() => {
+      streamEngine?.refreshHighlighting()
+    })
+  }
+  return streamEngine
+}
+
+async function syncStreamingContent(): Promise<void> {
+  if (!hasStreamed.value) {
+    hasStreamed.value = true
+    await nextTick()
+  }
+  const engine = ensureStreamEngine()
+  if (!engine) return
+  engine.setContent(props.content || '', Boolean(props.streaming))
+}
+
+function flush(): void {
+  streamEngine?.flush()
+}
+
+defineExpose({ flush })
+
+onMounted(() => {
+  if (props.streaming) {
+    void syncStreamingContent()
+  } else {
+    void syncStaticRender()
+  }
+})
+
+onBeforeUnmount(() => {
+  streamEngine?.destroy()
+  streamEngine = null
+  offShikiListener?.()
+  offShikiListener = null
+})
+
+watch(
+  [() => props.content, () => props.streaming],
+  ([, isStreaming]) => {
+    if (isStreaming || hasStreamed.value) {
+      void syncStreamingContent()
+    }
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [() => props.allowHtml, () => props.copyLabel],
+  () => {
+    if (hasStreamed.value) {
+      streamEngine?.reRender()
+    }
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [effectiveRevealMs, () => props.streamBlurPx, () => props.streamStyle, () => props.streamCursor],
+  ([ms, blurPx, style, cursor]) => {
+    streamEngine?.updateOptions({
+      revealMs: ms,
+      revealBlurPx: blurPx,
+      revealStyle: style,
+      showCursor: cursor,
+    })
+  },
+)
 
 watch(
   [
@@ -347,14 +548,25 @@ watch(
     () => props.enableMermaid,
     () => (props.fileRefs || []).map((f) => `${f.id ?? ''}:${f.code ?? ''}:${f.filename ?? ''}`).join('|'),
   ],
-  () => void syncAndRender(),
+  () => {
+    if (hasStreamed.value) {
+      if (!props.streaming && streamRootRef.value) {
+        void enhanceContainer(streamRootRef.value, { mermaid: true })
+      }
+      return
+    }
+    void syncStaticRender()
+  },
   { flush: 'post' },
 )
 </script>
 
 <template>
+  <!-- Non-streaming / SSR path: pure declarative v-html (zero regression) -->
   <!-- eslint-disable-next-line vue/no-v-html -->
-  <div ref="rootRef" class="koto-prose" @click="handleClick" v-html="rendered" />
+  <div v-if="!hasStreamed" ref="rootRef" class="koto-prose" @click="handleClick" v-html="rendered" />
+  <!-- Streaming path: dedicated imperative container latched once streaming begins (zero v-html swap flash) -->
+  <div v-else ref="streamRootRef" class="koto-prose" @click="handleClick" />
   <KotoImageLightbox
     v-if="enableLightbox"
     :src="lightboxSrc"

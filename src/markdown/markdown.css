@@ -130,20 +130,23 @@
   font-family: inherit;
 }
 
-html[data-koto-theme="dark"] .koto-shiki-pre span,
-html[data-theme="dark"] .koto-shiki-pre span,
-html.dark .koto-shiki-pre span {
+html[data-koto-theme="dark"] .koto-shiki-pre span[style*="--shiki-dark"],
+html[data-theme="dark"] .koto-shiki-pre span[style*="--shiki-dark"],
+html.dark .koto-shiki-pre span[style*="--shiki-dark"] {
   color: var(--shiki-dark) !important;
   font-style: var(--shiki-dark-font-style) !important;
   font-weight: var(--shiki-dark-font-weight) !important;
 }
 
-/* KaTeX 公式块 */
+/* KaTeX 公式块（与流式 .koto-math-stage 视觉统一，冻结后无边框跳变） */
 .koto-math-block {
   margin: 0.75em 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 0.25rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--koto-border-soft, #efeff1);
+  border-radius: 8px;
+  background: var(--koto-soft, #fafafa);
   text-align: center;
 }
 .koto-math-inline {
@@ -188,4 +191,136 @@ html.dark .koto-shiki-pre span {
   font-size: 0.85em;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* ==================== Streaming Markdown Reveal & Optical Math Dissolve ==================== */
+@keyframes kotoSilkReveal {
+  from {
+    opacity: 0;
+    filter: blur(var(--koto-stream-blur, 2px));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+@keyframes kotoWashReveal {
+  from {
+    opacity: 0;
+    background-position: 100% 0;
+  }
+  to {
+    opacity: 1;
+    background-position: 0 0;
+  }
+}
+
+@keyframes kotoCaretFade {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.18; }
+}
+
+.koto-reveal-span {
+  display: inline;
+  animation: kotoSilkReveal var(--koto-stream-reveal-ms, 480ms) linear both;
+}
+
+[data-koto-stream-style="wash"] .koto-reveal-span {
+  background: linear-gradient(110deg, currentColor 0%, currentColor 40%, transparent 72%, transparent 100%);
+  background-size: 280% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: kotoWashReveal var(--koto-stream-reveal-ms, 480ms) linear both;
+}
+
+.koto-stream-cursor {
+  display: inline-block;
+  width: 5px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.14em;
+  border-radius: 999px;
+  background: var(--koto-accent, #3f6ce8);
+  animation: kotoCaretFade 1.05s ease-in-out infinite;
+}
+
+/* Block math optical cross-dissolve stage */
+.koto-math-stage {
+  position: relative;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  margin: 0.75em 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--koto-border-soft, #efeff1);
+  border-radius: 8px;
+  background: var(--koto-soft, #fafafa);
+  overflow: hidden;
+  min-height: 56px;
+  transition: height 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.koto-math-stage-layer {
+  grid-area: 1 / 1;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35rem 0;
+  text-align: center;
+}
+
+.koto-math-stage-source {
+  font-family: var(--koto-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 0.82rem;
+  color: var(--koto-muted, #71717a);
+  word-break: break-all;
+  transition:
+    opacity var(--koto-stream-reveal-ms, 480ms) linear,
+    filter var(--koto-stream-reveal-ms, 480ms) linear;
+}
+
+.koto-math-stage-source.is-fading-out {
+  opacity: 0;
+  filter: blur(var(--koto-stream-blur, 2px));
+  pointer-events: none;
+}
+
+.koto-math-stage-rendered {
+  opacity: 0;
+  filter: blur(var(--koto-stream-blur, 2px));
+  transition:
+    opacity var(--koto-stream-reveal-ms, 480ms) linear,
+    filter var(--koto-stream-reveal-ms, 480ms) linear;
+}
+
+.koto-math-stage-rendered.is-visible {
+  opacity: 1;
+  filter: blur(0px);
+}
+
+/* Inline math pending & wave-synced dissolve */
+.koto-math-inline-pending {
+  font-family: "Cambria Math", "STIX Two Math", Georgia, serif;
+  font-style: italic;
+  color: var(--koto-muted, #71717a);
+  padding: 0 2px;
+}
+
+.koto-math-inline-dissolve {
+  animation: kotoSilkReveal var(--koto-stream-reveal-ms, 480ms) linear both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .koto-reveal-span,
+  .koto-stream-cursor,
+  .koto-math-inline-dissolve {
+    animation: none !important;
+  }
+  .koto-math-stage,
+  .koto-math-stage-source,
+  .koto-math-stage-rendered {
+    transition: none !important;
+  }
 }
