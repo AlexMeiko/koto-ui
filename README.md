@@ -108,8 +108,10 @@ const api = createHttpClient({ baseUrl: '/api/v1', getToken: () => localStorage.
 
 ## 文档与开发
 
+- [在线文档与交互演示站（GitHub Pages）](https://alexmeiko.github.io/koto-ui/)
 - [Agent 实时流式协议规范 & Go 后端实现参考](./docs/AGENT_STREAM_PROTOCOL.md)
-- 本地启动交互演示站：`pnpm dev`
+- 本地启动文档站：`pnpm run docs:dev`
+- 本地启动交互 Playground：`pnpm dev`
 - 运行单测：`pnpm test`
 - 构建发行包：`pnpm run build`
 
