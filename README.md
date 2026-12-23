@@ -97,10 +97,10 @@ const api = createHttpClient({ baseUrl: '/api/v1', getToken: () => localStorage.
 
 | 子入口 | 内容 | Vue 依赖 |
 | :--- | :--- | :---: |
-| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（兼容 Go/DRF）、`createLatestRequestGuard`、格式化/HTML/chunk 自愈 | 零依赖 |
-| `koto-ui/chat` | `AgentStreamFrame` 契约、`reduceAgentStreamEvent`、`createChatTransport`（WS 心跳 + 自动 SSE 降级）、`useAgentStream`、`useFileDropUpload`、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + 组件 Vue 3 |
-| `koto-ui/markdown` | Shiki 按需 39 语言双主题引擎、本地安全 KaTeX 插件、可插拔 Mermaid、`KotoMarkdownView`（含点击图片灯箱与自定义 `linkInterceptor`） | 内核纯 TS + 组件 Vue 3 |
-| `koto-ui/ui` | `KotoButton` / `KotoBadge` / `KotoSwitch` / `KotoSwitchField` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoToastContainer` / `KotoImageLightbox` / `KotoDataTable` / `KotoPagination` / `KotoFilterBar` / `KotoDescriptionGrid` / `KotoDetailState` / `KotoFormActions` / `KotoTagMultiSelect` / `KotoAppShell` + `useOverlayStack` / `usePagedTable` / `useSplitPane` / `useKotoUi` | Vue 3 |
+| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（兼容 Go/DRF）、`toOrderingParam` / `parseOrderingParam` / `compareSortValues`、`createLatestRequestGuard`、格式化/HTML/chunk 自愈 | 零依赖 |
+| `koto-ui/chat` | `AgentStreamFrame` 契约、`reduceAgentStreamEvent`、`createChatTransport`（WS 心跳 + 自动 SSE 降级）、`useAgentStream`、`useFileDropUpload`、`isScrolledToBottom`、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + 组件 Vue 3 |
+| `koto-ui/markdown` | 非阻塞增量流式引擎（`silk`/`wash`/`typewriter`/`none` + `300/480/660ms` 与自定义时长）、Shiki 按需 39 语言双主题、本地安全 KaTeX（含 LRU 缓存与光学溶解）、可插拔 Mermaid、`KotoMarkdownView` | 内核纯 TS + 组件 Vue 3 |
+| `koto-ui/ui` | `KotoDataTable`（支持单/多列优先级排序、远程排序透传 / 本地默认 `NULLS LAST` 与自定义 `sortFn` 全权排序、无闪烁刷新）/ `KotoButton` / `KotoBadge` / `KotoSwitch` / `KotoSwitchField` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoToastContainer` / `KotoImageLightbox` / `KotoPagination` / `KotoFilterBar` / `KotoDescriptionGrid` / `KotoDetailState` / `KotoFormActions` / `KotoTagMultiSelect` / `KotoAppShell` + `useOverlayStack` / `usePagedTable` / `useSplitPane` / `useKotoUi` | Vue 3 |
 | `koto-ui/theme` | `useKotoTheme` / `createKotoTheme`（自动协同 `html.dark`、`data-theme` 与缩放比例） | Vue 3 |
 | `koto-ui/resolver` | `KotoResolver()`（适配 `unplugin-vue-components`） | 零依赖 |
 

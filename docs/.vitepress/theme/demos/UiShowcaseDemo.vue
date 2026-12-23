@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { toOrderingParam } from '../../../../src/core'
 import {
   KotoAlertBanner,
   KotoBadge,
@@ -13,11 +14,18 @@ import {
   KotoToastContainer,
   useKotoUi,
   type KotoModalMobilePlacement,
+  type KotoTableSort,
 } from '../../../../src/ui'
 
 const ui = useKotoUi()
 
 const tableLoading = ref(false)
+const multipleSort = ref(true)
+const tableSort = ref<KotoTableSort | KotoTableSort[] | null>([
+  { key: 'priority', order: 'desc' },
+  { key: 'due_date', order: 'asc' },
+])
+const orderingQuery = computed(() => toOrderingParam(tableSort.value) || '（默认排序）')
 const page = ref(1)
 const modalOpen = ref(false)
 const modalPlacement = ref<KotoModalMobilePlacement>('sheet')
@@ -25,10 +33,16 @@ const lightboxOpen = ref(false)
 const tags = ref<Array<number | string>>([1, 2])
 
 const rows = [
-  { id: 1, name: 'koto-ui/core', layer: 'Pure TS', summary: 'HTTP/SSE 客户端、分页归一化、防竞态守卫' },
-  { id: 2, name: 'koto-ui/chat', layer: 'TS + Vue', summary: 'WS+SSE 自愈传输、Agent 块级归约与流式气泡' },
-  { id: 3, name: 'koto-ui/markdown', layer: 'TS + Vue', summary: 'Shiki 39 语按需双主题 + KaTeX + Mermaid + 灯箱' },
+  { id: 1, name: 'koto-ui/core', layer: 'Pure TS', priority: 3, due_date: '2026-12-20', summary: 'HTTP/SSE、分页归一化、排序参数序列化' },
+  { id: 2, name: 'koto-ui/chat', layer: 'TS + Vue', priority: 3, due_date: '2026-12-16', summary: 'WS+SSE 自愈传输、Agent 流式归约与跟底' },
+  { id: 3, name: 'koto-ui/markdown', layer: 'TS + Vue', priority: 2, due_date: null as string | null, summary: '非阻塞流式长拖尾 + Shiki + KaTeX + 灯箱' },
+  { id: 4, name: 'koto-ui/ui', layer: 'Vue 3', priority: 1, due_date: '2026-12-28', summary: '26 个无 Tailwind 作用域组件 + 单/多列排序' },
 ]
+
+function toggleSortMode() {
+  multipleSort.value = !multipleSort.value
+  tableSort.value = multipleSort.value ? [] : null
+}
 
 function simulateTableRefresh() {
   tableLoading.value = true
@@ -74,21 +88,35 @@ async function openConfirm() {
     </KotoAlertBanner>
 
     <div class="koto-demo-section-title" style="padding-top: 0.5rem; border-top: 1px solid var(--koto-border-soft);">
-      <span>2. KotoDataTable：无闪烁刷新条 + 行内按钮自动防误触</span>
-      <KotoButton size="xs" @click="simulateTableRefresh">模拟翻页刷新 (1s)</KotoButton>
+      <span>2. KotoDataTable：单/多列优先级排序（空值沉底）+ 无闪烁刷新条 + 行内防误触</span>
+      <div class="koto-demo-row">
+        <KotoButton size="xs" :variant="multipleSort ? 'primary' : 'secondary'" @click="toggleSortMode">
+          {{ multipleSort ? '多列排序 (1/2/3)' : '单列排序' }}
+        </KotoButton>
+        <KotoButton size="xs" @click="simulateTableRefresh">模拟翻页刷新 (1s)</KotoButton>
+      </div>
     </div>
     <KotoDataTable
+      v-model:sort="tableSort"
+      :multiple-sort="multipleSort"
+      sort-mode="local"
       :columns="[
-        { key: 'name', label: '子入口', width: '160px' },
-        { key: 'layer', label: '分层', width: '95px' },
+        { key: 'name', label: '子入口', width: '150px', sortable: true },
+        { key: 'layer', label: '分层', width: '95px', sortable: true },
+        { key: 'priority', label: '权重', width: '78px', align: 'center', sortable: true, defaultSortOrder: 'desc' },
+        { key: 'due_date', label: '排期', width: '110px', sortable: true },
         { key: 'summary', label: '核心能力' },
-        { key: 'actions', label: '操作', width: '90px', align: 'right' },
+        { key: 'actions', label: '操作', width: '80px', align: 'right' },
       ]"
       :rows="rows"
       :loading="tableLoading"
       :row-clickable="true"
       @row-click="(r) => ui.toast.info(`点击整行进入：${r.name}`)"
     >
+      <template #toolbar>
+        <span style="font-size: 12px; color: var(--koto-muted);">点击表头三态循环（升序 / 降序 / 恢复默认），空排期始终沉底 · </span>
+        <code style="font-size: 12px; font-family: var(--koto-mono); color: var(--koto-accent-text);">?ordering={{ orderingQuery }}</code>
+      </template>
       <template #cell-layer="{ value }">
         <KotoBadge tone="primary">{{ value }}</KotoBadge>
       </template>

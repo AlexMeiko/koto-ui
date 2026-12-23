@@ -19,6 +19,11 @@
 - 自动接入 `useOverlayStack`，多层弹窗按 `Esc` 仅关闭最顶层并维护 `body` 滚动锁引用计数。
 
 ### `KotoDataTable`
+- **通用列排序（单列 / 多列优先级 + 远程 / 本地）**：
+  - 列配置支持 `sortable`、`sortKey`（解耦展示列与后端字段）、`defaultSortOrder`（如优先级/创建时间首次点击直接 `'desc'`）、`sortDirections`（默认三态循环并可一键恢复默认）以及本地 `sortFn`；
+  - `v-model:sort` + `multipleSort?: boolean`（`false` 时输出 `KotoTableSort | null`，`true` 时输出 `KotoTableSort[]` 并自动渲染 `1 / 2 / 3` 优先级角标）+ `@sort-change`；
+  - `sortMode?: 'remote' | 'local'`（默认 `'remote'`，排序顺序由服务端决定；`'local'` 在前端执行非破坏性稳定排序，内置比较器对空值 `null / undefined / '' / NaN` 在升/降序下**始终沉底 NULLS LAST**，若传入自定义 `sortFn(a, b)` 则由调用方全权控制行顺序与空值位置）；
+  - 可排序列 `<th>` 内置键盘可聚焦 `<button>` 与 `aria-sort="ascending" | "descending" | "none"`，配套 `koto-ui/core` 导出的 `toOrderingParam()` / `parseOrderingParam()` 一键对接 `?ordering=-priority,due_date`；
 - **无闪烁刷新**：`loading=true` 且已有数据时保留旧行，顶部滑过细进度条并轻度降透明，避免翻页/搜索闪烁；
 - **行内交互自动防误触**：开启 `rowClickable` 时，点击单元格内的 `<button>`、`<a>`、`<input>`、`<select>` 或带 `data-koto-no-row-click` 的元素不会误触发 `@row-click`。
 

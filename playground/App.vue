@@ -25,10 +25,12 @@ import {
   KotoToastContainer,
   reduceAgentStreamEvent,
   streamBlocksToRenderBlocks,
+  toOrderingParam,
   useKotoTheme,
   useKotoUi,
   type ChatMessageItem,
   type KotoNavItem,
+  type KotoTableSort,
 } from '@/index'
 
 const theme = useKotoTheme()
@@ -45,6 +47,17 @@ const detailDemoState = ref<'ready' | 'loading' | 'error' | 'empty'>('ready')
 const modalOpen = ref(false)
 const formSaving = ref(false)
 const formDirty = ref(true)
+const tableMultiSort = ref(true)
+const tableSort = ref<KotoTableSort | KotoTableSort[] | null>([
+  { key: 'priority', order: 'desc' },
+  { key: 'due_date', order: 'asc' },
+])
+const orderingPreview = computed(() => toOrderingParam(tableSort.value) || '（默认排序）')
+
+function toggleTableMultiMode() {
+  tableMultiSort.value = !tableMultiSort.value
+  tableSort.value = tableMultiSort.value ? [] : null
+}
 
 const filteredDemoRows = computed(() =>
   demoRows.filter((r) => {
@@ -79,10 +92,10 @@ const navItems: KotoNavItem[] = [
 ]
 
 const demoRows = [
-  { id: 1, name: 'koto-ui/core', kind: 'Pure TS', desc: 'HTTP/SSE 客户端、分页归一化、防竞态守卫' },
-  { id: 2, name: 'koto-ui/chat', kind: 'TS + Vue', desc: 'WS+SSE 自愈传输、Agent 思考/工具流组件' },
-  { id: 3, name: 'koto-ui/markdown', kind: 'TS + Vue', desc: 'Shiki 按需双主题 + 本地 KaTeX + Mermaid' },
-  { id: 4, name: 'koto-ui/ui', kind: 'Vue 3', desc: '20+ 无 Tailwind 作用域组件 + KotoAppShell' },
+  { id: 1, name: 'koto-ui/core', kind: 'Pure TS', priority: 3, due_date: '2026-12-20', desc: 'HTTP/SSE 客户端、分页归一化、排序参数序列化、防竞态守卫' },
+  { id: 2, name: 'koto-ui/chat', kind: 'TS + Vue', priority: 3, due_date: '2026-12-18', desc: 'WS+SSE 自愈传输、Agent 思考/工具流组件与智能跟底' },
+  { id: 3, name: 'koto-ui/markdown', kind: 'TS + Vue', priority: 2, due_date: null as string | null, desc: '非阻塞流式长拖尾 + Shiki 39 语双主题 + 本地 KaTeX + Mermaid' },
+  { id: 4, name: 'koto-ui/ui', kind: 'Vue 3', priority: 1, due_date: '2026-12-28', desc: '26 个无 Tailwind 作用域组件 + 单/多列排序表格' },
 ]
 
 const demoMd = [
@@ -186,14 +199,27 @@ async function testConfirm() {
         @retry="detailDemoState = 'ready'"
       >
         <KotoDataTable
+          v-model:sort="tableSort"
+          :multiple-sort="tableMultiSort"
+          sort-mode="local"
           :columns="[
-            { key: 'name', label: '子入口', width: '180px' },
-            { key: 'kind', label: '分层', width: '110px' },
+            { key: 'name', label: '子入口', width: '165px', sortable: true },
+            { key: 'kind', label: '分层', width: '100px', sortable: true },
+            { key: 'priority', label: '权重', width: '84px', align: 'center', sortable: true, defaultSortOrder: 'desc' },
+            { key: 'due_date', label: '排期', width: '115px', sortable: true },
             { key: 'desc', label: '核心能力' },
           ]"
           :rows="filteredDemoRows"
           :total="filteredDemoRows.length"
         >
+          <template #toolbar>
+            <KotoButton size="xs" @click="toggleTableMultiMode">
+              {{ tableMultiSort ? '当前：多列优先级排序' : '当前：单列排序' }}
+            </KotoButton>
+            <span style="font-size: 12px; color: var(--koto-muted); font-family: var(--koto-mono);">
+              ?ordering={{ orderingPreview }}
+            </span>
+          </template>
           <template #cell-kind="{ value }">
             <KotoBadge tone="primary">{{ value }}</KotoBadge>
           </template>
