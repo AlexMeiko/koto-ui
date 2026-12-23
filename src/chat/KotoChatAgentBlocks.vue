@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { AlertTriangle, Check, ChevronRight, Loader2, Plug, Wrench } from 'lucide-vue-next'
 import { formatDuration, formatPrettyJson } from '../core/format'
 import KotoMarkdownView, { type MarkdownFileRef } from '../markdown/KotoMarkdownView.vue'
 import type { MermaidConfig } from '../markdown/mermaid'
+import type { KotoStreamRevealPreset, KotoStreamRevealStyle } from '../markdown/streamEngine'
+import { createStickToBottomController, type StickToBottomController } from './scrollStick'
 import type { RenderBlock } from './types'
 
 const props = withDefaults(
@@ -15,6 +17,12 @@ const props = withDefaults(
     linkInterceptor?: (href: string, anchor: HTMLAnchorElement, ev: MouseEvent) => boolean | void
     thinkingLabel?: string
     thoughtLabel?: string
+    /** 透传给流式正文 KotoMarkdownView 的呈现配置 */
+    streamRevealPreset?: KotoStreamRevealPreset
+    streamRevealMs?: number
+    streamBlurPx?: number
+    streamStyle?: KotoStreamRevealStyle
+    streamCursor?: boolean
   }>(),
   {
     live: false,
@@ -23,6 +31,11 @@ const props = withDefaults(
     linkInterceptor: undefined,
     thinkingLabel: '正在思考…',
     thoughtLabel: '思考过程',
+    streamRevealPreset: 'elegant',
+    streamRevealMs: undefined,
+    streamBlurPx: 2,
+    streamStyle: 'silk',
+    streamCursor: undefined,
   },
 )
 
@@ -34,12 +47,33 @@ const emit = defineEmits<{
 const expandedTools = ref<Record<string, boolean>>({})
 const expandedReasoning = ref<Record<string, boolean>>({})
 const manualReasoningToggle = ref<Record<string, boolean>>({})
-const reasoningRefs = new Map<string, HTMLElement>()
+const reasoningStickControllers = new Map<string, StickToBottomController>()
 
 function setReasoningEl(key: string, el: unknown) {
-  if (el instanceof HTMLElement) reasoningRefs.set(key, el)
-  else reasoningRefs.delete(key)
+  if (el instanceof HTMLElement) {
+    let ctrl = reasoningStickControllers.get(key)
+    if (!ctrl) {
+      ctrl = createStickToBottomController()
+      reasoningStickControllers.set(key, ctrl)
+    }
+    ctrl.attach(el)
+  } else {
+    const ctrl = reasoningStickControllers.get(key)
+    if (ctrl) {
+      ctrl.destroy()
+      reasoningStickControllers.delete(key)
+    }
+  }
 }
+
+function pinReasoningBottom(key: string) {
+  reasoningStickControllers.get(key)?.onContentGrowth()
+}
+
+onBeforeUnmount(() => {
+  reasoningStickControllers.forEach((ctrl) => ctrl.destroy())
+  reasoningStickControllers.clear()
+})
 
 function isReasoningOpen(blk: RenderBlock): boolean {
   if (blk.key in expandedReasoning.value) return expandedReasoning.value[blk.key]
@@ -72,8 +106,7 @@ watch(
     void nextTick(() => {
       for (const b of props.blocks) {
         if (b.kind === 'reasoning' && b.streaming) {
-          const el = reasoningRefs.get(b.key)
-          if (el) el.scrollTop = el.scrollHeight
+          pinReasoningBottom(b.key)
         }
       }
     })
@@ -164,6 +197,12 @@ watch(
         <slot name="text" :block="blk">
           <KotoMarkdownView
             :content="blk.text"
+            :streaming="Boolean(live && blk.streaming)"
+            :stream-reveal-preset="streamRevealPreset"
+            :stream-reveal-ms="streamRevealMs"
+            :stream-blur-px="streamBlurPx"
+            :stream-style="streamStyle"
+            :stream-cursor="streamCursor"
             :file-refs="fileRefs"
             :mermaid-config="mermaidConfig"
             :link-interceptor="linkInterceptor"

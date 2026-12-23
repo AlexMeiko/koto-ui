@@ -1,42 +1,64 @@
 <script setup lang="ts" generic="T extends Record<string, any>">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown } from 'lucide-vue-next'
+import { BOTTOM_STICK_THRESHOLD, createStickToBottomController } from './scrollStick'
 
 const props = withDefaults(
   defineProps<{
     items: T[]
     itemKey?: string
     streaming?: boolean
-    stickThreshold?: number
     showScrollToBottom?: boolean
     scrollToBottomLabel?: string
+    /** 判定"贴底"的容差像素，默认 24px */
+    stickThreshold?: number
   }>(),
   {
     itemKey: 'id',
     streaming: false,
-    stickThreshold: 120,
     showScrollToBottom: true,
     scrollToBottomLabel: '回到底部',
+    stickThreshold: BOTTOM_STICK_THRESHOLD,
   },
 )
 
 const scrollerRef = ref<HTMLElement | null>(null)
+const listRef = ref<HTMLElement | null>(null)
 const pinnedToBottom = ref(true)
+let resizeObserver: ResizeObserver | null = null
 
-function checkPinned() {
-  const el = scrollerRef.value
-  if (!el) return
-  pinnedToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= props.stickThreshold
-}
+const stickController = createStickToBottomController({
+  threshold: () => props.stickThreshold,
+  onStateChange: ({ pinned }) => {
+    pinnedToBottom.value = pinned
+  },
+})
 
 function scrollToBottom(behavior: ScrollBehavior = 'auto') {
   void nextTick(() => {
-    const el = scrollerRef.value
-    if (!el) return
-    el.scrollTo({ top: el.scrollHeight, behavior })
-    pinnedToBottom.value = true
+    stickController.scrollToBottom(behavior)
   })
 }
+
+function bindResizeObserver() {
+  if (typeof ResizeObserver === 'undefined') return
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  const listEl = listRef.value
+  const scrollerEl = scrollerRef.value
+  if (!listEl && !scrollerEl) return
+  resizeObserver = new ResizeObserver(() => {
+    stickController.onContentGrowth()
+  })
+  if (listEl) resizeObserver.observe(listEl)
+  if (scrollerEl) resizeObserver.observe(scrollerEl)
+}
+
+watch(scrollerRef, (el) => {
+  stickController.attach(el)
+})
+
+watch([listRef, scrollerRef], () => bindResizeObserver())
 
 watch(
   () => [props.items.length, props.streaming] as const,
@@ -47,6 +69,18 @@ watch(
   },
 )
 
+onMounted(() => {
+  stickController.attach(scrollerRef.value)
+  bindResizeObserver()
+  if (pinnedToBottom.value) stickController.pinNow()
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
+  stickController.destroy()
+})
+
 defineExpose({
   scrollToBottom,
   scrollerRef,
@@ -56,10 +90,10 @@ defineExpose({
 
 <template>
   <div class="koto-timeline-root">
-    <div ref="scrollerRef" class="koto-timeline-scroller" @scroll.passive="checkPinned">
+    <div ref="scrollerRef" class="koto-timeline-scroller">
       <slot name="header" />
       <slot v-if="items.length === 0 && !streaming" name="empty" />
-      <div v-else class="koto-timeline-list">
+      <div v-else ref="listRef" class="koto-timeline-list">
         <div
           v-for="(item, index) in items"
           :key="(item[itemKey] as string | number) ?? index"
@@ -73,7 +107,7 @@ defineExpose({
     </div>
 
     <button
-      v-if="showScrollToBottom && !pinnedToBottom && items.length > 0"
+      v-if="showScrollToBottom && !pinnedToBottom && (items.length > 0 || streaming)"
       type="button"
       class="koto-timeline-jump"
       @click="scrollToBottom('smooth')"
