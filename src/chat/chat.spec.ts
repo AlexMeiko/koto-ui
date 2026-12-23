@@ -385,4 +385,81 @@ describe('koto-ui/chat', () => {
     expect(c2b.w.find('.koto-timeline-jump').exists()).toBe(false)
     c2b.w.unmount()
   })
+
+  it('incrementally reveals live reasoning characters without re-animating earlier spans and preserves tool progress on done (P1 #6 & P2 #10)', async () => {
+    let id = 0
+    let now = 0
+    const pending = new Map<number, FrameRequestCallback>()
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      pending.set(++id, cb)
+      return id
+    })
+    vi.stubGlobal('cancelAnimationFrame', (key: number) => pending.delete(key))
+    const advance = (frames = 1) => {
+      for (let i = 0; i < frames; i += 1) {
+        now += 16
+        const cbs = [...pending.values()]
+        pending.clear()
+        cbs.forEach((cb) => cb(now))
+      }
+    }
+
+    const w = mount(KotoChatAgentBlocks, {
+      attachTo: document.body,
+      props: {
+        live: true,
+        streamStyle: 'silk',
+        streamRevealMs: 480,
+        blocks: [{ kind: 'reasoning', key: 'r1', text: '第一步', streaming: true }],
+      },
+    })
+    await flushPromises()
+
+    expect(w.get('.koto-agent-reasoning').classes()).toContain('koto-frame-enter')
+    const textEl = w.get('.koto-agent-reasoning-text').element as HTMLElement
+    const firstSpans = Array.from(textEl.querySelectorAll('.koto-reveal-span'))
+    expect(firstSpans.length).toBeGreaterThan(0)
+    expect(textEl.textContent).toBe('第一步')
+
+    // Append new reasoning characters: earlier spans must stay untouched while suffix gets new spans
+    await w.setProps({
+      blocks: [{ kind: 'reasoning', key: 'r1', text: '第一步：检索协议', streaming: true }],
+    })
+    await flushPromises()
+
+    expect(firstSpans.every((span) => textEl.contains(span))).toBe(true)
+    const allSpans = Array.from(textEl.querySelectorAll('.koto-reveal-span'))
+    expect(allSpans.length).toBeGreaterThan(firstSpans.length)
+    expect(textEl.textContent).toBe('第一步：检索协议')
+
+    // Advance past revealMs + stagger -> spans settle cleanly into continuous text
+    advance(45)
+    expect(textEl.querySelectorAll('.koto-reveal-span')).toHaveLength(0)
+    expect(textEl.textContent).toBe('第一步：检索协议')
+
+    // Finishing reasoning auto-collapses the box cleanly
+    await w.setProps({
+      blocks: [{ kind: 'reasoning', key: 'r1', text: '第一步：检索协议', streaming: false }],
+    })
+    await flushPromises()
+    expect(w.find('.koto-agent-reasoning-box').exists()).toBe(false)
+    w.unmount()
+
+    // Committed trace.blocks preserves tool progress_lines seamlessly
+    const committed = messageToBlocks({
+      id: 99,
+      is_agent: true,
+      content: 'done',
+      agent_trace: {
+        blocks: [
+          { kind: 'reasoning', text: '第一步：检索协议' },
+          { kind: 'tool', call_id: 'c1', name: 'read_protocol', label: '读取协议', progress_lines: ['已命中 1 条'] },
+          { kind: 'text', text: 'done' },
+        ],
+      },
+    })
+    expect(committed.map((b) => b.kind)).toEqual(['reasoning', 'tool', 'text'])
+    expect(committed[1].progress_lines).toEqual(['已命中 1 条'])
+  })
 })
