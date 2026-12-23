@@ -399,6 +399,9 @@ export function messageToBlocks(msg: ChatMessageItem): RenderBlock[] {
           label: String(blk.label || blk.name || 'tool'),
           args: typeof blk.args === 'string' ? blk.args : JSON.stringify(blk.args || ''),
           output: String(blk.output || ''),
+          ...(Array.isArray(blk.progress_lines) && blk.progress_lines.length > 0
+            ? { progress_lines: blk.progress_lines.map(String) }
+            : {}),
           ok: blk.ok !== false,
           duration_ms: blk.duration_ms !== undefined && blk.duration_ms !== null ? Number(blk.duration_ms) : null,
         })

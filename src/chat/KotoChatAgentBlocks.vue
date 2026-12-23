@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { AlertTriangle, Check, ChevronRight, Loader2, Plug, Wrench } from 'lucide-vue-next'
 import { formatDuration, formatPrettyJson } from '../core/format'
 import KotoMarkdownView, { type MarkdownFileRef } from '../markdown/KotoMarkdownView.vue'
 import type { MermaidConfig } from '../markdown/mermaid'
-import type { KotoStreamRevealPreset, KotoStreamRevealStyle } from '../markdown/streamEngine'
+import {
+  resolveStreamRevealMs,
+  type KotoStreamRevealPreset,
+  type KotoStreamRevealStyle,
+} from '../markdown/streamEngine'
+import { ReasoningRevealController } from './reasoningReveal'
 import { createStickToBottomController, type StickToBottomController } from './scrollStick'
 import type { RenderBlock } from './types'
 
@@ -48,6 +53,35 @@ const expandedTools = ref<Record<string, boolean>>({})
 const expandedReasoning = ref<Record<string, boolean>>({})
 const manualReasoningToggle = ref<Record<string, boolean>>({})
 const reasoningStickControllers = new Map<string, StickToBottomController>()
+const reasoningRevealControllers = new Map<string, ReasoningRevealController>()
+
+const effectiveRevealMs = computed(() => resolveStreamRevealMs(props.streamRevealMs, props.streamRevealPreset))
+const animateFrames = computed(() => props.live && props.streamStyle !== 'none')
+const streamCssVars = computed(() => ({
+  '--koto-stream-reveal-ms': `${effectiveRevealMs.value}ms`,
+  '--koto-stream-blur': `${Math.max(0, props.streamBlurPx)}px`,
+}))
+
+function getOrCreateReasoningReveal(key: string): ReasoningRevealController {
+  let ctrl = reasoningRevealControllers.get(key)
+  if (!ctrl) {
+    ctrl = new ReasoningRevealController({
+      getRevealMs: () => effectiveRevealMs.value,
+      getStreamStyle: () => props.streamStyle,
+    })
+    reasoningRevealControllers.set(key, ctrl)
+  }
+  return ctrl
+}
+
+function setReasoningTextEl(blk: RenderBlock, el: unknown) {
+  if (el instanceof HTMLElement) {
+    const ctrl = getOrCreateReasoningReveal(blk.key)
+    ctrl.attach(el, blk.text || '', Boolean(props.live && blk.streaming))
+  } else {
+    reasoningRevealControllers.get(blk.key)?.detach()
+  }
+}
 
 function setReasoningEl(key: string, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -73,6 +107,8 @@ function pinReasoningBottom(key: string) {
 onBeforeUnmount(() => {
   reasoningStickControllers.forEach((ctrl) => ctrl.destroy())
   reasoningStickControllers.clear()
+  reasoningRevealControllers.forEach((ctrl) => ctrl.destroy())
+  reasoningRevealControllers.clear()
 })
 
 function isReasoningOpen(blk: RenderBlock): boolean {
@@ -90,17 +126,28 @@ function toggleTool(blk: RenderBlock) {
   emit('tool-click', blk)
 }
 
-// 流式思考自动吸底 & 思考结束后自动折叠（尊重用户手动切换）
+// 流式思考增量渐显、自动吸底 & 思考结束后自动折叠（尊重用户手动切换）
 watch(
   () =>
     props.live
-      ? props.blocks.map((b) => (b.kind === 'reasoning' ? `${b.key}:${b.streaming}:${b.text?.length || 0}` : '')).join('|')
+      ? props.blocks.map((b) => (b.kind === 'reasoning' ? `${b.key}:${b.streaming}:${b.text || ''}` : '')).join('\u0001')
       : '',
   () => {
     if (!props.live) return
+    const activeKeys = new Set<string>()
     for (const b of props.blocks) {
-      if (b.kind === 'reasoning' && !b.streaming && !manualReasoningToggle.value[b.key]) {
-        expandedReasoning.value[b.key] = false
+      if (b.kind === 'reasoning') {
+        activeKeys.add(b.key)
+        reasoningRevealControllers.get(b.key)?.sync(b.text || '', Boolean(b.streaming))
+        if (!b.streaming && !manualReasoningToggle.value[b.key]) {
+          expandedReasoning.value[b.key] = false
+        }
+      }
+    }
+    for (const [key, ctrl] of Array.from(reasoningRevealControllers.entries())) {
+      if (!activeKeys.has(key)) {
+        ctrl.destroy()
+        reasoningRevealControllers.delete(key)
       }
     }
     void nextTick(() => {
@@ -115,10 +162,14 @@ watch(
 </script>
 
 <template>
-  <div class="koto-agent-blocks">
+  <div class="koto-agent-blocks" :data-koto-stream-style="streamStyle" :style="streamCssVars">
     <template v-for="blk in blocks" :key="blk.key">
       <!-- 思考过程块 -->
-      <div v-if="blk.kind === 'reasoning'" class="koto-agent-reasoning">
+      <div
+        v-if="blk.kind === 'reasoning'"
+        class="koto-agent-reasoning"
+        :class="{ 'koto-frame-enter': animateFrames }"
+      >
         <button
           type="button"
           class="koto-agent-reasoning-toggle"
@@ -136,12 +187,21 @@ watch(
           :ref="(el) => setReasoningEl(blk.key, el)"
           class="koto-agent-reasoning-box"
         >
-          <div class="koto-agent-reasoning-text">{{ blk.text }}</div>
+          <div
+            v-if="live"
+            :ref="(el) => setReasoningTextEl(blk, el)"
+            class="koto-agent-reasoning-text"
+          />
+          <div v-else class="koto-agent-reasoning-text">{{ blk.text }}</div>
         </div>
       </div>
 
       <!-- 工具调用卡片 -->
-      <div v-else-if="blk.kind === 'tool'" class="koto-agent-tool">
+      <div
+        v-else-if="blk.kind === 'tool'"
+        class="koto-agent-tool"
+        :class="{ 'koto-frame-enter': animateFrames }"
+      >
         <button
           type="button"
           class="koto-agent-tool-head"
@@ -170,7 +230,12 @@ watch(
         </button>
 
         <div v-if="blk.progress_lines?.length" class="koto-agent-tool-progress">
-          <div v-for="(pline, pIdx) in blk.progress_lines" :key="pIdx" class="koto-truncate">
+          <div
+            v-for="(pline, pIdx) in blk.progress_lines"
+            :key="pIdx"
+            class="koto-truncate"
+            :class="{ 'koto-frame-enter': animateFrames }"
+          >
             ▸ {{ pline }}
           </div>
         </div>
