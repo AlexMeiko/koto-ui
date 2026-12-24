@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { useOverlayStack } from '../composables/useOverlayStack'
 import KotoButton from './KotoButton.vue'
 
 export type KotoModalMobilePlacement = 'sheet' | 'center'
+
+const FOCUSABLE_SELECTOR =
+  'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
 
 const props = withDefaults(
   defineProps<{
@@ -16,6 +19,12 @@ const props = withDefaults(
     closeOnBackdrop?: boolean
     /** 移动端（< 640px）展示位置：'sheet' 贴底卡片 | 'center' 经典居中 */
     mobilePlacement?: KotoModalMobilePlacement
+    /** 透传给弹窗主体容器的附加 class */
+    modalClass?: string
+    /** 透传给遮罩层的附加 class */
+    backdropClass?: string
+    /** 打开弹窗时的初始聚焦策略：false 不主动聚焦 | true 自动聚焦内容区首个可聚焦控件或弹窗本身 | string CSS 选择器 */
+    initialFocus?: boolean | string
   }>(),
   {
     title: '',
@@ -23,6 +32,9 @@ const props = withDefaults(
     size: 'md',
     closeOnBackdrop: true,
     mobilePlacement: 'sheet',
+    modalClass: '',
+    backdropClass: '',
+    initialFocus: false,
   },
 )
 
@@ -31,6 +43,8 @@ const emit = defineEmits<{
   'backdrop-blocked': []
 }>()
 
+const dialogRef = ref<HTMLElement | null>(null)
+const bodyRef = ref<HTMLElement | null>(null)
 const shaking = ref(false)
 let shakeTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -55,20 +69,54 @@ function handleBackdropDown() {
   emit('backdrop-blocked')
 }
 
-useOverlayStack(() => props.open, () => emit('close'))
+const { zIndex } = useOverlayStack(() => props.open, () => emit('close'))
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (!open || !props.initialFocus) return
+    await nextTick()
+    if (!props.open) return
+    const dialog = dialogRef.value
+    if (!dialog) return
+    if (typeof props.initialFocus === 'string') {
+      let target: HTMLElement | null = null
+      try {
+        target = dialog.querySelector<HTMLElement>(props.initialFocus)
+      } catch {
+        target = null
+      }
+      ;(target ?? dialog).focus()
+      return
+    }
+    const firstFocusable = bodyRef.value?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+    ;(firstFocusable ?? dialog).focus()
+  },
+  { flush: 'post', immediate: true },
+)
+
+onBeforeUnmount(() => {
+  if (shakeTimer) {
+    clearTimeout(shakeTimer)
+    shakeTimer = null
+  }
+})
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open"
-      :class="['koto-overlay-backdrop', `is-mobile-${mobilePlacement}`]"
+      :class="['koto-overlay-backdrop', `is-mobile-${mobilePlacement}`, backdropClass]"
+      :style="{ zIndex }"
       @mousedown.self="handleBackdropDown"
     >
       <div
+        ref="dialogRef"
         role="dialog"
         aria-modal="true"
-        :class="['koto-modal', `koto-modal--${size}`, { 'is-shaking': shaking }]"
+        tabindex="-1"
+        :class="['koto-modal', `koto-modal--${size}`, { 'is-shaking': shaking }, modalClass]"
       >
         <div class="koto-modal-head">
           <slot name="header">
@@ -84,7 +132,7 @@ useOverlayStack(() => props.open, () => emit('close'))
             </KotoButton>
           </div>
         </div>
-        <div class="koto-modal-body">
+        <div ref="bodyRef" class="koto-modal-body">
           <slot />
         </div>
         <div v-if="$slots.footer" class="koto-modal-foot">

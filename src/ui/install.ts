@@ -7,6 +7,8 @@ export type SFCWithInstall<T> = T & Plugin
 export interface KotoUiConfig {
   /** 全局组件注册前缀，默认 'Koto'（如 <KotoButton>） */
   prefix?: string
+  /** 可选：全局弹层基准 z-index（有限非负整数，默认 1000） */
+  baseZIndex?: number
   /** 可选：注入统一 HTTP 客户端 */
   http?: KotoHttpClient
   /** 可选：全局 Mermaid 配置 */

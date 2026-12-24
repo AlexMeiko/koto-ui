@@ -30,6 +30,7 @@ export function isImageAttachment(
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-vue-next'
+import { useOverlayStack } from '../composables/useOverlayStack'
 
 const props = withDefaults(
   defineProps<{
@@ -92,10 +93,12 @@ function nextImage() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
-  else if (e.key === 'ArrowLeft') prevImage()
+  if (!isOpen.value || !isTop.value) return
+  if (e.key === 'ArrowLeft') prevImage()
   else if (e.key === 'ArrowRight') nextImage()
 }
+
+const { zIndex, isTop } = useOverlayStack(() => isOpen.value, () => emit('close'), { lockScroll: true })
 
 watch(
   () => [isOpen.value, props.initialIndex, props.src, props.images?.length] as const,
@@ -125,6 +128,7 @@ onBeforeUnmount(() => {
       :aria-label="activeTitle"
       data-testid="koto-image-lightbox"
       class="koto-lightbox-backdrop"
+      :style="{ zIndex }"
       @click.self="emit('close')"
     >
       <div class="koto-lightbox-bar">

@@ -30,7 +30,7 @@ function handleBackdropDown() {
   }
 }
 
-useOverlayStack(() => props.open, () => emit('close'))
+const { zIndex } = useOverlayStack(() => props.open, () => emit('close'))
 </script>
 
 <template>
@@ -38,6 +38,7 @@ useOverlayStack(() => props.open, () => emit('close'))
     <div
       v-if="open"
       :class="['koto-drawer-backdrop', { 'is-left': side === 'left' }]"
+      :style="{ zIndex }"
       @mousedown.self="handleBackdropDown"
     >
       <div
