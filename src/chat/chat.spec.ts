@@ -7,6 +7,7 @@ import {
   createStickToBottomController,
   isScrolledToBottom,
   KotoChatAgentBlocks,
+  KotoChatAvatar,
   KotoChatTimeline,
   messageToBlocks,
   reduceAgentStreamEvent,
@@ -461,5 +462,210 @@ describe('koto-ui/chat', () => {
     })
     expect(committed.map((b) => b.kind)).toEqual(['reasoning', 'tool', 'text'])
     expect(committed[1].progress_lines).toEqual(['已命中 1 条'])
+  })
+
+  it('uses behavior: instant in pinNow and supports pause/resume without corrupting stick state (REQ-10)', () => {
+    const el = document.createElement('div')
+    let top = 0
+    let height = 1000
+    const scrollToSpy = vi.fn((opts: ScrollToOptions) => {
+      top = Math.min(opts.top ?? 0, Math.max(0, height - 400))
+    })
+    Object.defineProperties(el, {
+      clientHeight: { get: () => 400 },
+      scrollHeight: { get: () => height },
+      scrollTop: { get: () => top, set: (n: number) => { top = Math.min(n, Math.max(0, height - 400)) } },
+      scrollTo: { value: scrollToSpy },
+    })
+
+    const ctrl = createStickToBottomController()
+    ctrl.attach(el)
+    try {
+      ctrl.pinNow()
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 1000, behavior: 'instant' })
+      expect(top).toBe(600)
+
+      // Pause while restoring history anchor -> ignores growth & scroll events
+      ctrl.pause()
+      expect(ctrl.isPaused()).toBe(true)
+      height = 1800
+      ctrl.onContentGrowth()
+      expect(top).toBe(600) // did not auto-jump to 1400
+      el.scrollTop = 100
+      el.dispatchEvent(new Event('scroll'))
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -50 }))
+
+      // Simulate shrink/restore to bottom, then resume -> lastScrollTop synced so next scroll does NOT unpin
+      height = 900
+      el.scrollTop = 500
+      ctrl.resume()
+      expect(ctrl.isPaused()).toBe(false)
+      el.dispatchEvent(new Event('scroll'))
+      height = 1100
+      ctrl.onContentGrowth()
+      expect(top).toBe(700)
+
+      // Verify external isPaused option and scrollTo throw fallback
+      const brokenEl = document.createElement('div')
+      let bTop = 0
+      Object.defineProperties(brokenEl, {
+        clientHeight: { get: () => 300 },
+        scrollHeight: { get: () => 800 },
+        scrollTop: { get: () => bTop, set: (n: number) => { bTop = Math.min(n, 500) } },
+        scrollTo: { value: () => { throw new TypeError('unsupported behavior') } },
+      })
+      let extPaused = true
+      const ctrl2 = createStickToBottomController({ isPaused: () => extPaused })
+      ctrl2.attach(brokenEl)
+      ctrl2.onContentGrowth()
+      expect(bTop).toBe(0)
+      extPaused = false
+      ctrl2.onContentGrowth()
+      expect(bTop).toBe(500)
+      ctrl2.destroy()
+    } finally {
+      ctrl.destroy()
+    }
+  })
+
+  it('supports circle shape, numeric pixel size, and #icon fallback slot in KotoChatAvatar (REQ-12)', () => {
+    const circleNum = mount(KotoChatAvatar, {
+      props: { name: 'Alex', shape: 'circle', size: 36 },
+      slots: { icon: '<span class="custom-avatar-icon">*</span>' },
+    })
+    const root = circleNum.get('.koto-avatar')
+    expect(root.classes()).toContain('koto-avatar--circle')
+    expect(root.attributes('style')).toContain('width: 36px')
+    expect(root.attributes('style')).toContain('height: 36px')
+    expect(circleNum.find('.custom-avatar-icon').exists()).toBe(true)
+
+    // Image takes precedence over #icon fallback slot
+    const withImg = mount(KotoChatAvatar, {
+      props: { avatar: { image: 'https://example.com/a.png' }, name: 'Alex', shape: 'circle' },
+      slots: { icon: '<span class="custom-avatar-icon">*</span>' },
+    })
+    expect(withImg.find('img.koto-avatar-img').exists()).toBe(true)
+    expect(withImg.find('.custom-avatar-icon').exists()).toBe(false)
+
+    // Invalid numeric sizes fall back to md
+    const invalidNum = mount(KotoChatAvatar, { props: { name: 'Alex', size: 0 } })
+    expect(invalidNum.get('.koto-avatar').classes()).toContain('koto-avatar--md')
+    expect(invalidNum.get('.koto-avatar').attributes('style')).toBeUndefined()
+  })
+
+  it('syncs lastScrollTop when external isPaused() transitions true->false and guards finishSmoothScroll while paused', () => {
+    vi.useFakeTimers()
+    try {
+      const el = document.createElement('div')
+      let top = 0
+      let height = 1000
+      const scrollToSpy = vi.fn((opts: ScrollToOptions) => {
+        if (opts.behavior === 'instant') {
+          top = Math.min(opts.top ?? 0, Math.max(0, height - 400))
+        }
+      })
+      Object.defineProperties(el, {
+        clientHeight: { get: () => 400 },
+        scrollHeight: { get: () => height },
+        scrollTop: { get: () => top, set: (n: number) => { top = Math.min(n, Math.max(0, height - 400)) } },
+        scrollTo: { value: scrollToSpy },
+      })
+
+      let extPaused = false
+      const ctrl = createStickToBottomController({ isPaused: () => extPaused, smoothTimeoutMs: 200 })
+      ctrl.attach(el)
+      try {
+        ctrl.pinNow()
+        expect(top).toBe(600)
+
+        // Start smooth scroll, then pause before timeout fires -> finishSmoothScroll must NOT pinNow()
+        el.scrollTop = 100
+        ctrl.scrollToBottom('smooth')
+        ctrl.pause()
+        vi.advanceTimersByTime(300)
+        expect(top).toBe(100)
+        ctrl.resume()
+
+        // External isPaused() true -> false without explicit resume() syncs lastScrollTop
+        ctrl.pinNow()
+        expect(top).toBe(600)
+        extPaused = true
+        ctrl.onContentGrowth()
+        height = 900
+        el.scrollTop = 500
+        extPaused = false
+        // Next scroll at 500 (< previous 600) must NOT unpin because lastScrollTop synced on true->false
+        el.dispatchEvent(new Event('scroll'))
+        height = 1100
+        ctrl.onContentGrowth()
+        expect(top).toBe(700)
+
+        // While paused, stray pointerup OR releasing an earlier drag at bottom must NOT re-enable auto-stick
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: -80 }))
+        el.scrollTop = 200
+        el.dispatchEvent(new Event('scroll'))
+        expect(ctrl.isPinned()).toBe(false)
+
+        ctrl.pause()
+        el.scrollTop = 700 // programmatically at bottom while paused
+        el.dispatchEvent(new Event('pointerup'))
+        ctrl.resume()
+        height = 1300
+        ctrl.onContentGrowth()
+        expect(top).toBe(700) // stays unpinned; does NOT jump to 900
+
+        // Drag started before pause, then released while paused at bottom -> still must NOT re-enable auto-stick
+        el.dispatchEvent(new Event('pointerdown'))
+        ctrl.pause()
+        el.scrollTop = 900
+        document.dispatchEvent(new Event('pointerup'))
+        ctrl.resume()
+        height = 1500
+        ctrl.onContentGrowth()
+        expect(top).toBe(900)
+      } finally {
+        ctrl.destroy()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('supports #tool custom slot and forwards KotoMarkdownView props/toc-change in KotoChatAgentBlocks (REQ-13)', async () => {
+    const wrapper = mount(KotoChatAgentBlocks, {
+      props: {
+        allowHtml: false,
+        enableMermaid: false,
+        enableLightbox: false,
+        copyLabel: 'Copy',
+        copiedLabel: 'Copied',
+        blocks: [
+          { kind: 'tool', key: 't1', call_id: 'c1', name: 'lookup', label: '检索', args: '{"q":"a"}', ok: true },
+          { kind: 'text', key: 'tx1', text: '# 总览\n\n<span class="raw-html">hidden</span>\n\n```ts\nconst x = 1\n```' },
+        ],
+      },
+      slots: {
+        tool: `<template #tool="{ block, expanded, toggle }">
+          <button class="custom-tool-btn" @click="toggle">{{ block.name }}:{{ expanded ? 'open' : 'closed' }}</button>
+        </template>`,
+      },
+    })
+    await flushPromises()
+
+    // #tool slot renders and toggles cleanly
+    const toolBtn = wrapper.get('.custom-tool-btn')
+    expect(toolBtn.text()).toBe('lookup:closed')
+    await toolBtn.trigger('click')
+    expect(toolBtn.text()).toBe('lookup:open')
+    expect(wrapper.emitted('tool-click')).toHaveLength(1)
+
+    // allowHtml=false escapes raw HTML; enableLightbox=false omits lightbox; copyLabel forwarded; toc-change emitted
+    expect(wrapper.find('.raw-html').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="koto-image-lightbox"]').exists()).toBe(false)
+    expect(wrapper.emitted('toc-change')?.[0]?.[0]).toEqual([{ id: '总览', level: 1, text: '总览' }])
+    const copyBtn = wrapper.find('.koto-code-copy')
+    if (copyBtn.exists()) {
+      expect(copyBtn.text()).toBe('Copy')
+    }
   })
 })
