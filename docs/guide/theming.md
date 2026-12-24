@@ -16,7 +16,7 @@
 
 ---
 
-## 对接 Element Plus 宿主（例如 guchat）
+## 对接 Element Plus 宿主
 
 在宿主样式中新建一份桥接 CSS，即可完全继承 Element Plus 的主题色与明暗模式：
 

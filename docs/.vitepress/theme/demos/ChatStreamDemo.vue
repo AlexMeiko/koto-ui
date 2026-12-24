@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Play, RotateCcw } from 'lucide-vue-next'
+import { Play, RotateCcw, Sparkles } from 'lucide-vue-next'
 import {
   createEmptyStreamState,
   KotoChatAgentBlocks,
@@ -67,6 +67,8 @@ const streamStyle = ref<KotoStreamRevealStyle>('silk')
 const speedCps = ref<number>(65)
 const showCursor = ref<boolean>(false)
 const isFeeding = ref<boolean>(false)
+const avatarShape = ref<'rounded' | 'circle'>('circle')
+const customToolSlot = ref<boolean>(false)
 
 // 切换到打字机默认勾选光标，但允许用户在任何模式下手动取消或打开
 watch(streamStyle, (style) => {
@@ -304,9 +306,20 @@ onBeforeUnmount(() => stopDemo())
         <input v-model.number="blurPx" type="range" min="0" max="4" step="0.2" style="width: 72px;" />
       </div>
 
-      <label class="koto-demo-row" style="gap: 0.3rem; cursor: pointer; color: var(--koto-muted);">
+      <label class="koto-check-item" style="font-size: 12px; color: var(--koto-muted);">
         <input v-model="showCursor" type="checkbox" />
         <span>尾部光标</span>
+      </label>
+
+      <div class="koto-demo-row" style="gap: 0.3rem;">
+        <span style="color: var(--koto-muted);">头像：</span>
+        <KotoButton size="xs" :variant="avatarShape === 'circle' ? 'primary' : 'secondary'" @click="avatarShape = 'circle'">圆形</KotoButton>
+        <KotoButton size="xs" :variant="avatarShape === 'rounded' ? 'primary' : 'secondary'" @click="avatarShape = 'rounded'">圆角</KotoButton>
+      </div>
+
+      <label class="koto-check-item" style="font-size: 12px; color: var(--koto-muted);">
+        <input v-model="customToolSlot" type="checkbox" />
+        <span>自定义 #tool 卡片</span>
       </label>
     </div>
 
@@ -314,17 +327,30 @@ onBeforeUnmount(() => stopDemo())
       <KotoChatTimeline :items="messages" :streaming="stream.active">
         <template #message="{ item }">
           <div style="display: flex; gap: 0.65rem; align-items: flex-start;">
-            <KotoChatAvatar :name="item.sender_name" :is-agent="item.is_agent" size="sm" />
+            <KotoChatAvatar :name="item.sender_name" :is-agent="item.is_agent" :shape="avatarShape" :size="32">
+              <template v-if="item.is_agent" #icon><Sparkles class="koto-icon-sm" /></template>
+            </KotoChatAvatar>
             <div style="flex: 1; min-width: 0;">
               <div style="font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--koto-ink);">{{ item.sender_name }}</div>
-              <KotoChatAgentBlocks v-if="item.is_agent" :blocks="messageToBlocks(item)" :live="false" />
+              <KotoChatAgentBlocks v-if="item.is_agent" :blocks="messageToBlocks(item)" :live="false">
+                <template v-if="customToolSlot" #tool="{ block, expanded, toggle }">
+                  <div style="padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px dashed var(--koto-accent-border); background: var(--koto-accent-bg); font-size: 12px;">
+                    <button type="button" style="border: 0; background: transparent; cursor: pointer; color: var(--koto-accent-text); font-weight: 600;" @click="toggle">
+                      [自定义 #tool] {{ block.name }} · {{ expanded ? '收起' : '展开详情' }}
+                    </button>
+                    <pre v-if="expanded" style="margin: 6px 0 0; font-size: 11px;">{{ block.output || block.args }}</pre>
+                  </div>
+                </template>
+              </KotoChatAgentBlocks>
               <div v-else style="font-size: 13.5px;">{{ item.content }}</div>
             </div>
           </div>
         </template>
         <template #stream>
           <div v-if="stream.active" style="display: flex; gap: 0.65rem; align-items: flex-start;">
-            <KotoChatAvatar name="Koto Agent" :is-agent="true" size="sm" />
+            <KotoChatAvatar name="Koto Agent" :is-agent="true" :shape="avatarShape" :size="32">
+              <template #icon><Sparkles class="koto-icon-sm" /></template>
+            </KotoChatAvatar>
             <div style="flex: 1; min-width: 0;">
               <div style="font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--koto-ink);">Koto Agent</div>
               <KotoChatAgentBlocks
@@ -334,7 +360,16 @@ onBeforeUnmount(() => stopDemo())
                 :stream-blur-px="blurPx"
                 :stream-style="streamStyle"
                 :stream-cursor="showCursor && isFeeding"
-              />
+              >
+                <template v-if="customToolSlot" #tool="{ block, expanded, toggle }">
+                  <div style="padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px dashed var(--koto-accent-border); background: var(--koto-accent-bg); font-size: 12px;">
+                    <button type="button" style="border: 0; background: transparent; cursor: pointer; color: var(--koto-accent-text); font-weight: 600;" @click="toggle">
+                      [自定义 #tool] {{ block.name }} · {{ expanded ? '收起' : '展开详情' }}
+                    </button>
+                    <pre v-if="expanded" style="margin: 6px 0 0; font-size: 11px;">{{ block.output || block.args }}</pre>
+                  </div>
+                </template>
+              </KotoChatAgentBlocks>
             </div>
           </div>
         </template>

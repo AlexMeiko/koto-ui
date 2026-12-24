@@ -1,6 +1,6 @@
 # 响应式排版与表单套件
 
-针对企业管理台桌面端高效排版与移动端单手交互专门提炼的 6 个高频组件，均从 `koto-ui/ui` 导出。
+针对企业管理台桌面端高效排版、完整表单输入校验与移动端单手交互专门提炼的高频组件与组合式工具，均从 `koto-ui/ui` 导出。
 
 ## 交互演示
 
@@ -40,3 +40,11 @@
 - `allowCancelWhileLoading?: boolean`（默认 `false`）：提交中自动锁定取消按钮防止竞态误关；
 - `dirty?: boolean`、`hint?: string`、`hintTone`、`shortcutHint`、`sticky?: boolean`、`mobileFullWidth?: boolean`；
 - 桌面端单行展示且左侧提示自动省略截断不顶换行；移动端有提示时固定两层排版，点击提交按钮位置零跳动。
+
+### 6. `KotoInput` 与 `KotoTextarea`（完整受控输入组件）
+- **`KotoInput`**：支持 `v-model`（含 `.trim` / `.number` 修饰符与数字类型值）、`type`、`size`（`xs | sm | md`）、`disabled`、`readonly`、`clearable`、`showPassword`（密码切换与清空按钮均显式声明 `type="button"`，绝不误触表单提交）、`maxlength` + `showCount`、`invalid`、`#prefix` / `#suffix` 插槽，暴露 `focus()` / `select()` / `inputEl`，`$attrs` 与原生事件透传至 `<input>`；
+- **`KotoTextarea`**：支持 `rows`、`autosize: boolean | { minRows?: number; maxRows?: number }`（基于 `scrollHeight` 与 `ResizeObserver` 自动增高，清空或重置值时立即回缩至 `minRows`）、`resize`、`disabled`、`readonly`、`maxlength` + `showCount`、`invalid`，正确透传 `keydown` / `paste` / `compositionstart` / `compositionend` 等原生事件，暴露 `focus()` / `select()` / `resize()` / `textareaEl`。
+
+### 7. `useKotoForm`（轻量声明式表单校验）
+- 归属 `koto-ui/ui`（保持 `koto-ui/core` 零 Vue 依赖），返回 `{ errors, validating, validate, validateField, clearValidate }`；
+- 支持 `required`、`min` / `max`（字符串与数组按长度比较，数字按数值比较）、`pattern` 以及自定义同步/异步 `validator(value, model)`，直接配合 `<KotoFormField :error="errors.field">` 与 `<KotoInput :invalid="Boolean(errors.field)">` 使用。

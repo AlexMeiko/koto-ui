@@ -31,7 +31,9 @@
 ### `koto-ui/chat`
 - **纯 TS 归约器 `reduceAgentStreamEvent`**：将标准 `AgentStreamFrame` 归约为有序渲染块（自动维护 `reasoning` 与 `text` 块的 `streaming` 状态）；
 - **WS + SSE 自愈传输 `createChatTransport`**：内置心跳保活、指数退避重连、回页即时补拉，WS 不可用时自动降级 GET SSE；
-- **智能跟底 `KotoChatTimeline` & `scrollStick`**：内置 `ResizeObserver` 监听流式长高瞬时贴底，用户主动上滑立刻放权不抢滚动条，同时提供纯 TS `isScrolledToBottom` 工具函数；
+- **智能跟底 `KotoChatTimeline` & `scrollStick`**：`pinNow()` 优先采用 `scrollTo({ top, behavior: 'instant' })`（兼容 CSS `scroll-behavior: smooth` 并对旧环境自动降级），内置 `ResizeObserver` 监听流式长高瞬时贴底，用户主动上滑立刻放权不抢滚动条；新增 `pause()` / `resume()` 及 `isPaused?: () => boolean` 选项（恢复时自动同步 `lastScrollTop` 防止锚点还原后误判上滑），`KotoChatTimeline` 同步暴露 `pauseStick()` / `resumeStick()`，同时提供纯 TS `isScrolledToBottom` 工具函数；
+- **头像组件 `KotoChatAvatar`**：支持外框形状 `shape?: 'rounded' | 'circle'`（与 `avatar.shape` 语义形态 `'agent' | 'group'` 职责分离）、`size?: 'xs' | 'sm' | 'md' | 'lg' | number` 以及 `#icon` 兜底插槽；
+- **Agent 块渲染 `KotoChatAgentBlocks`**：完整透传 `KotoMarkdownView` 的 `allowHtml`、`enableMermaid`、`enableLightbox`、`copyLabel`、`copiedLabel` 及 `@toc-change` 事件，并开放 `#tool="{ block, expanded, toggle }"` 自定义工具卡片插槽；
 - **组合式封装 `useAgentStream` & `useFileDropUpload`**：一键驱动单房间流式会话与全页拖拽上传（含重名覆盖确认）。
 
 > 完整的流式帧 JSON 协议规范与 Go `net/http` + `go-redis` 服务端示例请查看 [Agent 流式协议规范](/AGENT_STREAM_PROTOCOL)。

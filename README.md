@@ -11,7 +11,7 @@
 ## 设计理念
 
 - **单包多入口，完美 Tree-shaking**：只需 `pnpm add koto-ui`，按需从 `koto-ui/core`、`koto-ui/chat`、`koto-ui/markdown`、`koto-ui/ui`、`koto-ui/theme`、`koto-ui/resolver` 导入。
-- **零样式入侵，适配任意宿主框架**：所有组件样式使用 `.koto-*` 作用域类与 `--koto-*` CSS 变量，**不依赖宿主安装 Tailwind**，**不注入全局 Reset**。无论是 **Element Plus + Sass** 的老项目（如 `guchat`），还是全新的开源 Go OA 后台，都能无冲突接入。
+- **零样式入侵，适配任意宿主框架**：所有组件样式使用 `.koto-*` 作用域类与 `--koto-*` CSS 变量，**不依赖宿主安装 Tailwind**，**不注入全局 Reset**。无论是 **Element Plus + Sass** 的存量项目，还是全新的开源 Go OA 后台，都能无冲突接入。
 - **纯 TS 协议与算法底座**：HTTP/SSE 客户端、WS+SSE 自愈传输引擎、Agent 流式归约器、Shiki/KaTeX 渲染内核均零 Vue 依赖，单测毫秒级运行，天然作为 Go / Python / Node 后端的契约规范。
 - **Vue 3 标准三轨注册**：同时支持按需具名导入、`app.use(createKoto())` 全局插件注册、以及 `KotoResolver()` 配合 `unplugin-vue-components` 自动按需引入。
 
@@ -97,10 +97,10 @@ const api = createHttpClient({ baseUrl: '/api/v1', getToken: () => localStorage.
 
 | 子入口 | 内容 | Vue 依赖 |
 | :--- | :--- | :---: |
-| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（兼容 Go/DRF）、`toOrderingParam` / `parseOrderingParam` / `compareSortValues`、`createLatestRequestGuard`、格式化/HTML/chunk 自愈 | 零依赖 |
-| `koto-ui/chat` | `AgentStreamFrame` 契约、`reduceAgentStreamEvent`、`createChatTransport`（WS 心跳 + 自动 SSE 降级）、`useAgentStream`、`useFileDropUpload`、`isScrolledToBottom`、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + 组件 Vue 3 |
+| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（兼容 Go/DRF）、`toOrderingParam` / `parseOrderingParam` / `compareSortValues`、`createLatestRequestGuard`（含 `current()`）、格式化/HTML/chunk 自愈 | 零依赖 |
+| `koto-ui/chat` | `AgentStreamFrame` 契约、`reduceAgentStreamEvent`、`createChatTransport`（WS 心跳 + 自动 SSE 降级）、`useAgentStream`、`useFileDropUpload`、`createStickToBottomController`（`instant` + `pause/resume`）、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + 组件 Vue 3 |
 | `koto-ui/markdown` | 非阻塞增量流式引擎（`silk`/`wash`/`typewriter`/`none` + `300/480/660ms` 与自定义时长）、Shiki 按需 39 语言双主题、本地安全 KaTeX（含 LRU 缓存与光学溶解）、可插拔 Mermaid、`KotoMarkdownView` | 内核纯 TS + 组件 Vue 3 |
-| `koto-ui/ui` | `KotoDataTable`（支持单/多列优先级排序、远程排序透传 / 本地默认 `NULLS LAST` 与自定义 `sortFn` 全权排序、无闪烁刷新）/ `KotoButton` / `KotoBadge` / `KotoSwitch` / `KotoSwitchField` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoToastContainer` / `KotoImageLightbox` / `KotoPagination` / `KotoFilterBar` / `KotoDescriptionGrid` / `KotoDetailState` / `KotoFormActions` / `KotoTagMultiSelect` / `KotoAppShell` + `useOverlayStack` / `usePagedTable` / `useSplitPane` / `useKotoUi` | Vue 3 |
+| `koto-ui/ui` | 31 个作用域组件（含 `KotoSelect` / `KotoPopover` / `KotoInput` / `KotoTextarea` / `KotoLoadingOverlay` / `KotoDataTable` / `KotoSegmentedTabs` / `KotoProgressBar` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoImageLightbox` / `KotoFilterBar` / `KotoAppShell` 等）+ `useOverlayStack` / `useFloatingPosition` / `useKotoForm` / `useKotoUi`（`confirm`/`prompt`/`choose`） / `usePagedTable` / `useSplitPane` | Vue 3 |
 | `koto-ui/theme` | `useKotoTheme` / `createKotoTheme`（自动协同 `html.dark`、`data-theme` 与缩放比例） | Vue 3 |
 | `koto-ui/resolver` | `KotoResolver()`（适配 `unplugin-vue-components`） | 零依赖 |
 

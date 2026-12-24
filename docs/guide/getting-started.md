@@ -95,9 +95,9 @@ const api = createHttpClient({
 
 | 导入路径 | 主要导出 | Vue 依赖 |
 | :--- | :--- | :---: |
-| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（DRF/Go 通用）、`toOrderingParam` / `parseOrderingParam` / `compareSortValues`、`createLatestRequestGuard`、`format*`、`html`、`chunkRecovery` | 零依赖 |
+| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（DRF/Go 通用）、`toOrderingParam` / `parseOrderingParam` / `compareSortValues`、`createLatestRequestGuard`（含只读 `current()`）、`format*`、`html`、`chunkRecovery` | 零依赖 |
 | `koto-ui/theme` | `useKotoTheme`、`createKotoTheme`、`isDocumentDark`（零 Pinia 依赖） | Vue 3 |
 | `koto-ui/markdown` | `KotoMarkdownView`、`KotoStreamingMarkdownEngine`、`findStableSplitOffset`、`prepareStreamingTail`（`silk`/`wash`/`typewriter`/`none` + `300/480/660ms`）、Shiki 39 语言按需双主题、本地安全 KaTeX（LRU 缓存）、可插拔 Mermaid | 内核纯 TS + Vue 3 |
-| `koto-ui/chat` | `AgentStreamFrame`、`reduceAgentStreamEvent`、`createChatTransport`、`useAgentStream`、`useFileDropUpload`、`isScrolledToBottom`、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + Vue 3 |
-| `koto-ui/ui` | 26 个作用域组件（含 `KotoDataTable` 单/多列优先级排序与本地 `NULLS LAST`）+ `useOverlayStack`、`useKotoUi`、`usePagedTable`、`useSplitPane`、`useClipboard` | Vue 3 |
+| `koto-ui/chat` | `AgentStreamFrame`、`reduceAgentStreamEvent`、`createChatTransport`、`useAgentStream`、`useFileDropUpload`、`createStickToBottomController`（`instant` + `pause/resume`）、`KotoChatAgentBlocks`（含 `#tool` 插槽）、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + Vue 3 |
+| `koto-ui/ui` | 31 个作用域组件（含 `KotoSelect`、`KotoPopover`、`KotoInput`、`KotoTextarea`、`KotoLoadingOverlay`、`KotoDataTable` 等）+ `useOverlayStack`、`setKotoOverlayBaseZIndex`、`useFloatingPosition`、`useKotoForm`、`useKotoUi`（`confirm`/`prompt`/`choose`）、`usePagedTable`、`useSplitPane`、`useClipboard` | Vue 3 |
 | `koto-ui/resolver` | `KotoResolver()`（适配 `unplugin-vue-components`） | 零依赖 |

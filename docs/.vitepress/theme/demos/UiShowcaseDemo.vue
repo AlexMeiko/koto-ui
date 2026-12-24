@@ -8,14 +8,27 @@ import {
   KotoConfirmDialog,
   KotoDataTable,
   KotoImageLightbox,
+  KotoLoadingOverlay,
   KotoModal,
   KotoPagination,
+  KotoPopover,
+  KotoProgressBar,
+  KotoSegmentedTabs,
+  KotoSelect,
   KotoTagMultiSelect,
   KotoToastContainer,
   useKotoUi,
   type KotoModalMobilePlacement,
   type KotoTableSort,
 } from '../../../../src/ui'
+
+interface ModelOption {
+  label: string
+  value: string
+  group?: string
+  badge?: string
+  disabled?: boolean
+}
 
 const ui = useKotoUi()
 
@@ -32,12 +45,61 @@ const modalPlacement = ref<KotoModalMobilePlacement>('sheet')
 const lightboxOpen = ref(false)
 const tags = ref<Array<number | string>>([1, 2])
 
-const rows = [
-  { id: 1, name: 'koto-ui/core', layer: 'Pure TS', priority: 3, due_date: '2026-12-20', summary: 'HTTP/SSE、分页归一化、排序参数序列化' },
-  { id: 2, name: 'koto-ui/chat', layer: 'TS + Vue', priority: 3, due_date: '2026-12-16', summary: 'WS+SSE 自愈传输、Agent 流式归约与跟底' },
-  { id: 3, name: 'koto-ui/markdown', layer: 'TS + Vue', priority: 2, due_date: null as string | null, summary: '非阻塞流式长拖尾 + Shiki + KaTeX + 灯箱' },
-  { id: 4, name: 'koto-ui/ui', layer: 'Vue 3', priority: 1, due_date: '2026-12-28', summary: '26 个无 Tailwind 作用域组件 + 单/多列排序' },
+// v0.4.0 Interactive States
+const modelOptions: readonly ModelOption[] = [
+  { label: 'Koto-Pro (高推理精度长上下文模型)', value: 'koto-pro', group: '旗舰模型', badge: 'Pro' },
+  { label: 'Koto-Flash (低延迟高吞吐)', value: 'koto-flash', group: '旗舰模型', badge: 'Fast' },
+  { label: 'Koto-Legacy (已停用)', value: 'koto-legacy', group: '归档模型', badge: 'EOL', disabled: true },
+  { label: '本地私有模型', value: 'local-default', group: '归档模型', badge: 'Local' },
 ]
+const selectedModel = ref<string | null>('koto-pro')
+const modalRole = ref<string>('koto-flash')
+const filterOnlyActive = ref(true)
+const filterIncludeArchived = ref(false)
+const popoverScope = ref<string>('all')
+const multiChannels = ref<string[]>(['web', 'cli'])
+const progressIndeterminate = ref(true)
+const progressVal = ref(64)
+const overlayLoading = ref(false)
+
+const rows = [
+  { id: 1, name: 'koto-ui/core', layer: 'Pure TS', priority: 3, due_date: '2026-12-20', summary: 'HTTP/SSE、分页归一化、排序参数序列化、请求守卫' },
+  { id: 2, name: 'koto-ui/chat', layer: 'TS + Vue', priority: 3, due_date: '2026-12-16', summary: 'WS+SSE 自愈传输、Agent 流式归约与跟底暂停/恢复' },
+  { id: 3, name: 'koto-ui/markdown', layer: 'TS + Vue', priority: 2, due_date: null as string | null, summary: '非阻塞流式长拖尾 + Shiki + KaTeX + 灯箱' },
+  { id: 4, name: 'koto-ui/ui', layer: 'Vue 3', priority: 1, due_date: '2026-12-28', summary: '31 个无 Tailwind 作用域组件 + 公共浮层与表单引擎' },
+]
+
+function triggerOverlayRefresh() {
+  overlayLoading.value = true
+  setTimeout(() => {
+    overlayLoading.value = false
+    ui.toast.success('局部刷新完成，滚动位置与 DOM 状态零丢失')
+  }, 900)
+}
+
+async function openPrompt() {
+  const val = await ui.prompt({
+    title: '重命名工作区',
+    message: '内置复用 KotoFormField + KotoInput，回车支持中文 IME 保护。',
+    label: '新名称',
+    defaultValue: 'koto-workspace',
+    placeholder: '请输入 2-24 位名称',
+    validator: (v) => (v.trim().length < 2 ? '名称至少需要 2 个字符' : undefined),
+  })
+  ui.toast[val ? 'success' : 'info'](val ? `已重命名为：${val}` : '已取消输入')
+}
+
+async function openChoose() {
+  const action = await ui.choose<'save' | 'discard'>({
+    title: '存在未保存变更',
+    message: '多动作决策框可明确区分每个动作按钮与 × / Esc 关闭（返回 null）。',
+    actions: [
+      { label: '放弃更改', value: 'discard', variant: 'danger' },
+      { label: '保存并退出', value: 'save', variant: 'primary' },
+    ],
+  })
+  ui.toast.info(action ? `选择了动作：${action}` : '用户关闭了对话框（返回 null）')
+}
 
 function toggleSortMode() {
   multipleSort.value = !multipleSort.value
@@ -70,12 +132,14 @@ async function openConfirm() {
 <template>
   <div class="vp-raw koto-demo-box">
     <div class="koto-demo-section-title">
-      <span>1. 按钮、徽标、通知、Promise 确认框与防误关弹窗</span>
+      <span>1. 按钮、徽标、通知、Promise 对话框（Confirm / Prompt / Choose）与防误关弹窗</span>
     </div>
     <div class="koto-demo-row">
       <KotoButton size="sm" variant="primary" @click="ui.toast.success('操作已保存！')">Toast 通知</KotoButton>
-      <KotoButton size="sm" @click="openConfirm">Promise 确认框</KotoButton>
-      <KotoButton size="sm" @click="openModal('sheet')">防误关弹窗 (sheet)</KotoButton>
+      <KotoButton size="sm" @click="openConfirm">Confirm 确认框</KotoButton>
+      <KotoButton size="sm" @click="openPrompt">Prompt 输入框</KotoButton>
+      <KotoButton size="sm" @click="openChoose">Choose 多动作</KotoButton>
+      <KotoButton size="sm" @click="openModal('sheet')">嵌套弹层弹窗 (sheet)</KotoButton>
       <KotoButton size="sm" @click="openModal('center')">居中弹窗 (center)</KotoButton>
       <KotoButton size="sm" variant="ghost" @click="lightboxOpen = true">大图预览灯箱</KotoButton>
     </div>
@@ -137,26 +201,111 @@ async function openConfirm() {
       v-model="tags"
       :options="[
         { id: 1, label: 'Vue 3' },
-        { id: 2, label: 'Go 开源 OA' },
-        { id: 3, label: 'guchat 零侵入换肤' },
+        { id: 2, label: '企业管理台' },
+        { id: 3, label: '零侵入换肤' },
         { id: 4, label: 'Shiki + KaTeX' },
         { id: 5, label: 'Agent SSE 流式协议' },
       ]"
     />
+
+    <div class="koto-demo-section-title" style="padding-top: 0.5rem; border-top: 1px solid var(--koto-border-soft);">
+      <span>5. v0.4.0 浮层与反馈套件：KotoSelect（窄触发器自撑开 + 分组）+ KotoPopover + 多选 Tabs + 进度条 + KotoLoadingOverlay</span>
+    </div>
+    <div class="koto-demo-row" style="align-items: center; gap: 0.75rem;">
+      <KotoSelect
+        v-model="selectedModel"
+        :options="modelOptions"
+        size="sm"
+        clearable
+        style="width: 155px;"
+        placeholder="选择模型"
+      >
+        <template #selected="{ option }">
+          <span>{{ option.label.split(' ')[0] }}</span>
+        </template>
+        <template #option="{ option }">
+          <span style="display: inline-flex; align-items: center; gap: 6px;">
+            <span>{{ option.label }}</span>
+            <KotoBadge v-if="option.badge" size="xs" tone="primary">{{ option.badge }}</KotoBadge>
+          </span>
+        </template>
+      </KotoSelect>
+
+      <KotoPopover placement="bottom-start" width="240px">
+        <template #reference="{ open }">
+          <KotoButton size="sm" :variant="open ? 'primary' : 'secondary'">高级筛选浮层</KotoButton>
+        </template>
+        <div style="display: flex; flex-direction: column; gap: 0.55rem;">
+          <label class="koto-check-item">
+            <input v-model="filterOnlyActive" type="checkbox" />
+            <span>仅显示启用项</span>
+          </label>
+          <label class="koto-check-item">
+            <input v-model="filterIncludeArchived" type="checkbox" />
+            <span>包含归档记录</span>
+          </label>
+          <KotoSelect
+            v-model="popoverScope"
+            size="xs"
+            :options="[
+              { label: '全部范围', value: 'all' },
+              { label: '仅当前空间', value: 'workspace' },
+              { label: '仅我负责', value: 'mine' },
+            ]"
+          />
+        </div>
+      </KotoPopover>
+
+      <KotoSegmentedTabs
+        v-model="multiChannels"
+        multiple
+        :min-selected="1"
+        :options="[
+          { value: 'web', label: 'Web' },
+          { value: 'cli', label: 'CLI' },
+          { value: 'sdk', label: 'SDK' },
+        ]"
+      />
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 0.45rem;">
+      <div class="koto-demo-row" style="justify-content: space-between;">
+        <span style="font-size: 12px; color: var(--koto-muted);">
+          KotoProgressBar（{{ progressIndeterminate ? 'indeterminate 不确定态' : `${progressVal}% 确定态` }}）
+        </span>
+        <KotoButton size="xs" @click="progressIndeterminate = !progressIndeterminate">
+          切换为{{ progressIndeterminate ? '确定进度' : '不确定态' }}
+        </KotoButton>
+      </div>
+      <KotoProgressBar :value="progressVal" :indeterminate="progressIndeterminate" size="sm" />
+    </div>
+
+    <KotoLoadingOverlay :loading="overlayLoading" text="局部刷新数据中…">
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 0.85rem 1rem; border-radius: 8px; border: 1px solid var(--koto-border); background: var(--koto-soft);">
+        <div style="font-size: 13px;">
+          <strong style="color: var(--koto-ink);">KotoLoadingOverlay（Style A 柔雾遮罩）</strong>
+          <div style="font-size: 12px; color: var(--koto-muted); margin-top: 2px;">刷新时保留子内容 DOM 与滚动位置，遮罩底色自动跟随主题变量。</div>
+        </div>
+        <KotoButton size="xs" variant="primary" @click="triggerOverlayRefresh">触发局部加载 (0.9s)</KotoButton>
+      </div>
+    </KotoLoadingOverlay>
   </div>
 
   <KotoModal
     :open="modalOpen"
     title="编辑项目配置"
-    subtitle="已设 closeOnBackdrop=false：点外部遮罩会轻抖提示而不会丢失输入"
+    subtitle="已设 closeOnBackdrop=false；弹窗内嵌套 KotoSelect 自动高于弹窗层级，按 Esc 逐层退出"
     :close-on-backdrop="false"
     :mobile-placement="modalPlacement"
     @close="modalOpen = false"
     @backdrop-blocked="ui.toast.warning('表单未保存，请点关闭或保存按钮')"
   >
-    <p style="margin: 0; font-size: 13px; color: var(--koto-muted);">
-      当前移动端展示位置：<strong>{{ modalPlacement }}</strong>。点击遮罩体验防误关轻抖效果。
-    </p>
+    <div style="display: flex; flex-direction: column; gap: 0.75rem;">
+      <p style="margin: 0; font-size: 13px; color: var(--koto-muted);">
+        当前移动端展示位置：<strong>{{ modalPlacement }}</strong>。下拉框打开后按 <code>Esc</code> 仅收起下拉框，不关闭当前弹窗。
+      </p>
+      <KotoSelect v-model="modalRole" :options="modelOptions" size="sm" />
+    </div>
     <template #footer>
       <KotoButton size="sm" @click="modalOpen = false">取消</KotoButton>
       <KotoButton size="sm" variant="primary" @click="modalOpen = false; ui.toast.success('保存成功')">保存</KotoButton>

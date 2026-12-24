@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
+import { Check, Lock, User } from 'lucide-vue-next'
 import {
   KotoBadge,
   KotoButton,
@@ -8,11 +9,17 @@ import {
   KotoDetailState,
   KotoFilterBar,
   KotoFormActions,
+  KotoFormField,
+  KotoInput,
+  KotoSelect,
   KotoSwitchField,
+  KotoTextarea,
   KotoToastContainer,
+  useKotoForm,
   useKotoUi,
   type KotoDescriptionVariant,
   type KotoFilterMobileMode,
+  type KotoSelectCheckStyle,
 } from '../../../../src/ui'
 
 const ui = useKotoUi()
@@ -24,31 +31,67 @@ const dangerLock = ref(false)
 // 2. DescriptionGrid
 const descVariant = ref<KotoDescriptionVariant>('card')
 
-// 3. FilterBar
+// 3. FilterBar & KotoSelect checkStyle 预设
 const keyword = ref('')
-const statusFilter = ref('')
+const statusFilters = ref<string[]>(['doing', 'review'])
+const selectCheckStyle = ref<KotoSelectCheckStyle>('checkbox')
 const mobileMode = ref<KotoFilterMobileMode>('sheet')
-const activeCount = computed(() => (keyword.value.trim() ? 1 : 0) + (statusFilter.value ? 1 : 0))
+const activeCount = computed(() => (keyword.value.trim() ? 1 : 0) + statusFilters.value.length)
 function resetFilters() {
   keyword.value = ''
-  statusFilter.value = ''
+  statusFilters.value = []
   ui.toast.info('已重置全部筛选条件')
+}
+const statusOptions = [
+  { label: '待处理', value: 'todo' },
+  { label: '处理中', value: 'doing' },
+  { label: '待验收', value: 'review' },
+  { label: '已完成', value: 'done' },
+] as const
+const checkStylePresets: ReadonlyArray<{ value: KotoSelectCheckStyle; label: string; desc: string }> = [
+  { value: 'checkbox', label: 'checkbox', desc: '左侧复选框' },
+  { value: 'check', label: 'check', desc: '右侧主色勾' },
+  { value: 'check-muted', label: 'check-muted', desc: '右侧浅灰勾' },
+]
+function toggleStatusOption(val: string) {
+  statusFilters.value = statusFilters.value.includes(val)
+    ? statusFilters.value.filter((v) => v !== val)
+    : [...statusFilters.value, val]
 }
 
 // 4. DetailState
 const detailState = ref<'skeleton' | 'error' | 'empty' | 'ready'>('skeleton')
 
-// 5. FormActions
-const formNote = ref('Release v0.2 · 通用配置说明')
+// 5. FormActions + KotoInput / KotoTextarea / useKotoForm
+const formModel = reactive({
+  account: 'alex',
+  secret: 'koto-secret-2026',
+  note: '支持 autosize 自动增高与清空回缩，以及声明式 useKotoForm 校验。',
+})
+const { errors: formErrors, validate: validateDemoForm, clearValidate } = useKotoForm(formModel, {
+  account: [
+    { required: true, message: '请输入账号' },
+    { min: 3, max: 20, message: '账号长度需在 3-20 个字符之间' },
+  ],
+  secret: [
+    { required: true, message: '请输入访问密钥' },
+    { min: 6, message: '密钥不少于 6 位' },
+  ],
+  note: { max: 120, message: '备注最多 120 字' },
+})
 const formDirty = ref(false)
 const formSaving = ref(false)
-function simulateSave() {
+async function simulateSave() {
+  if (!(await validateDemoForm())) {
+    ui.toast.warning('请先修正标红的表单项')
+    return
+  }
   formSaving.value = true
   setTimeout(() => {
     formSaving.value = false
     formDirty.value = false
-    ui.toast.success('表单已保存')
-  }, 900)
+    ui.toast.success('校验通过，表单已保存')
+  }, 800)
 }
 </script>
 
@@ -118,12 +161,55 @@ function simulateSave() {
       @search="ui.toast.info(`触发搜索：${keyword || '全部'}`)"
       @reset="resetFilters"
     >
-      <select v-model="statusFilter" class="koto-input koto-input--sm" style="width: auto; padding-left: 10px;">
-        <option value="">全部状态</option>
-        <option value="doing">处理中</option>
-        <option value="done">已完成</option>
-      </select>
+      <KotoSelect
+        v-model="statusFilters"
+        multiple
+        clearable
+        :check-style="selectCheckStyle"
+        size="sm"
+        placeholder="全部状态"
+        style="width: 156px;"
+        :options="statusOptions"
+      />
     </KotoFilterBar>
+
+    <!-- KotoSelect 三种选中指示器预设并排预览（联动上方筛选框） -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 0.75rem; padding: 0.75rem; border-radius: 8px; border: 1px solid var(--koto-border-soft); background: var(--koto-soft);">
+      <div v-for="preset in checkStylePresets" :key="preset.value">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px;">
+          <span style="font-size: 11.5px; color: var(--koto-muted); font-weight: 600;">{{ preset.desc }}（<code>{{ preset.label }}</code>）</span>
+          <KotoButton
+            size="xs"
+            :variant="selectCheckStyle === preset.value ? 'primary' : 'secondary'"
+            @click="selectCheckStyle = preset.value"
+          >
+            {{ selectCheckStyle === preset.value ? '当前' : '应用' }}
+          </KotoButton>
+        </div>
+        <div class="koto-floating-panel koto-select-dropdown" style="position: static; box-shadow: var(--koto-shadow);">
+          <div
+            v-for="opt in statusOptions"
+            :key="`${preset.value}-${opt.value}`"
+            :class="['koto-select-option', { 'is-selected': statusFilters.includes(opt.value) }]"
+            @click="toggleStatusOption(opt.value)"
+          >
+            <span
+              v-if="preset.value === 'checkbox'"
+              :class="['koto-select-checkbox', { 'is-checked': statusFilters.includes(opt.value) }]"
+            >
+              <Check v-if="statusFilters.includes(opt.value)" :size="11" :stroke-width="3" />
+            </span>
+            <span class="koto-select-option-label">{{ opt.label }}</span>
+            <Check
+              v-if="preset.value !== 'checkbox' && statusFilters.includes(opt.value)"
+              :size="15"
+              :stroke-width="2.6"
+              :class="['koto-select-check', { 'koto-select-check--muted': preset.value === 'check-muted' }]"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- 4. KotoDetailState -->
     <div class="koto-demo-section-title" style="padding-top: 0.5rem; border-top: 1px solid var(--koto-border-soft);">
@@ -151,24 +237,57 @@ function simulateSave() {
       </div>
     </KotoDetailState>
 
-    <!-- 5. KotoFormActions -->
+    <!-- 5. KotoInput / KotoTextarea / useKotoForm / KotoFormActions -->
     <div class="koto-demo-section-title" style="padding-top: 0.5rem; border-top: 1px solid var(--koto-border-soft);">
-      <span>5. KotoFormActions：保存中自动锁取消 + 移动端零跳动</span>
+      <span>5. KotoInput + KotoTextarea (autosize) + useKotoForm + KotoFormActions</span>
     </div>
-    <input
-      v-model="formNote"
-      type="text"
-      class="koto-input koto-input--sm"
-      style="padding-left: 10px;"
-      @input="formDirty = true"
-    />
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;">
+      <KotoFormField label="账号" required :error="formErrors.account">
+        <KotoInput
+          v-model.trim="formModel.account"
+          size="sm"
+          clearable
+          :maxlength="20"
+          show-count
+          :invalid="Boolean(formErrors.account)"
+          placeholder="3-20 位字符"
+          @update:model-value="formDirty = true"
+        >
+          <template #prefix><User class="koto-icon-xs" /></template>
+        </KotoInput>
+      </KotoFormField>
+      <KotoFormField label="访问密钥" required :error="formErrors.secret">
+        <KotoInput
+          v-model="formModel.secret"
+          size="sm"
+          show-password
+          clearable
+          :invalid="Boolean(formErrors.secret)"
+          placeholder="至少 6 位"
+          @update:model-value="formDirty = true"
+        >
+          <template #prefix><Lock class="koto-icon-xs" /></template>
+        </KotoInput>
+      </KotoFormField>
+    </div>
+    <KotoFormField label="多行配置说明（autosize 自动增高）" :error="formErrors.note">
+      <KotoTextarea
+        v-model="formModel.note"
+        :autosize="{ minRows: 2, maxRows: 5 }"
+        :maxlength="120"
+        show-count
+        :invalid="Boolean(formErrors.note)"
+        placeholder="输入多行内容自动增高，清空立即回缩…"
+        @update:model-value="formDirty = true"
+      />
+    </KotoFormField>
     <KotoFormActions
       :loading="formSaving"
       :dirty="formDirty"
       :hint="formSaving ? '正在提交，取消按钮已自动锁定防误触…' : formDirty ? '有未保存的更改' : '已与服务器同步'"
       :hint-tone="formSaving ? 'accent' : formDirty ? 'warning' : 'success'"
       shortcut-hint="Ctrl+↵"
-      @cancel="formDirty = false; ui.toast.info('已取消修改')"
+      @cancel="formDirty = false; clearValidate(); ui.toast.info('已重置表单校验状态')"
       @submit="simulateSave"
     />
   </div>
