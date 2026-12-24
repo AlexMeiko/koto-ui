@@ -36,6 +36,7 @@ const stickController = createStickToBottomController({
 
 function scrollToBottom(behavior: ScrollBehavior = 'auto') {
   void nextTick(() => {
+    if (stickController.isPaused()) return
     stickController.scrollToBottom(behavior)
   })
 }
@@ -63,7 +64,7 @@ watch([listRef, scrollerRef], () => bindResizeObserver())
 watch(
   () => [props.items.length, props.streaming] as const,
   () => {
-    if (pinnedToBottom.value) {
+    if (pinnedToBottom.value && !stickController.isPaused()) {
       scrollToBottom('auto')
     }
   },
@@ -72,7 +73,7 @@ watch(
 onMounted(() => {
   stickController.attach(scrollerRef.value)
   bindResizeObserver()
-  if (pinnedToBottom.value) stickController.pinNow()
+  if (pinnedToBottom.value && !stickController.isPaused()) stickController.pinNow()
 })
 
 onBeforeUnmount(() => {
@@ -81,8 +82,18 @@ onBeforeUnmount(() => {
   stickController.destroy()
 })
 
+function pauseStick() {
+  stickController.pause()
+}
+
+function resumeStick() {
+  stickController.resume()
+}
+
 defineExpose({
   scrollToBottom,
+  pauseStick,
+  resumeStick,
   scrollerRef,
   pinnedToBottom,
 })

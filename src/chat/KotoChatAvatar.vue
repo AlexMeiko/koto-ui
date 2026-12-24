@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type CSSProperties } from 'vue'
 import { Bot } from 'lucide-vue-next'
 import { getInitial } from '../core/format'
 import type { ChatAvatarData } from './types'
@@ -8,7 +8,13 @@ const props = withDefaults(
   defineProps<{
     avatar?: ChatAvatarData | null
     name?: string
-    size?: 'xs' | 'sm' | 'md' | 'lg'
+    /** 预设尺寸或自定义像素尺寸 */
+    size?: 'xs' | 'sm' | 'md' | 'lg' | number
+    /**
+     * 外框圆角形状：'rounded'（圆角矩形，默认）| 'circle'（正圆形）。
+     * 与 `avatar.shape`（语义形态 'agent' | 'group'）职责区分。
+     */
+    shape?: 'rounded' | 'circle'
     isAgent?: boolean
     active?: boolean
   }>(),
@@ -16,6 +22,7 @@ const props = withDefaults(
     avatar: null,
     name: '',
     size: 'md',
+    shape: 'rounded',
     isAgent: false,
     active: false,
   },
@@ -39,10 +46,25 @@ const groupMembers = computed(() =>
 const toneClass = computed(() =>
   props.active ? 'is-active' : isAgentMode.value ? 'is-agent' : `is-tone-${toneIndex(props.name || initialText.value)}`,
 )
+const validNumericSize = computed(() => typeof props.size === 'number' && Number.isFinite(props.size) && props.size > 0)
+const sizeClass = computed(() =>
+  typeof props.size === 'string' ? `koto-avatar--${props.size}` : validNumericSize.value ? '' : 'koto-avatar--md',
+)
+const shapeClass = computed(() => (props.shape === 'circle' ? 'koto-avatar--circle' : ''))
+const customSizeStyle = computed<CSSProperties | undefined>(() => {
+  if (!validNumericSize.value) return undefined
+  const px = Math.max(12, Math.round(props.size as number))
+  return {
+    width: `${px}px`,
+    height: `${px}px`,
+    fontSize: `${Math.max(10, Math.round(px * 0.42))}px`,
+    ...(props.shape === 'circle' ? {} : { borderRadius: `${Math.max(4, Math.round(px * 0.2))}px` }),
+  }
+})
 </script>
 
 <template>
-  <span :class="['koto-avatar', `koto-avatar--${size}`, toneClass]">
+  <span :class="['koto-avatar', sizeClass, shapeClass, toneClass]" :style="customSizeStyle">
     <img v-if="avatar?.image" :src="avatar.image" :alt="name" class="koto-avatar-img" />
     <span v-else-if="groupMembers.length > 1" class="koto-avatar-grid">
       <span v-for="(m, i) in groupMembers" :key="i" class="koto-avatar-cell">
@@ -50,7 +72,9 @@ const toneClass = computed(() =>
         <span v-else>{{ m.initial || getInitial(m.name) }}</span>
       </span>
     </span>
-    <Bot v-else-if="isAgentMode" class="koto-icon-md" />
-    <span v-else>{{ initialText }}</span>
+    <slot v-else name="icon">
+      <Bot v-if="isAgentMode" class="koto-icon-md" />
+      <span v-else>{{ initialText }}</span>
+    </slot>
   </span>
 </template>

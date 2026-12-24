@@ -53,6 +53,8 @@ export interface StickToBottomState {
 export interface StickToBottomOptions {
   threshold?: number | (() => number)
   smoothTimeoutMs?: number
+  /** 可选外部暂停判断：返回 true 时暂停自动跟底并忽略滚动/输入事件对贴底状态的改写 */
+  isPaused?: () => boolean
   onStateChange?: (state: StickToBottomState) => void
 }
 
@@ -62,6 +64,9 @@ export interface StickToBottomController {
   pinNow(): void
   scrollToBottom(behavior?: ScrollBehavior): void
   onContentGrowth(): void
+  pause(): void
+  resume(): void
+  isPaused(): boolean
   isPinned(): boolean
   destroy(): void
 }
@@ -77,6 +82,8 @@ export function createStickToBottomController(
 
   let el: HTMLElement | null = null
   let userWantsStick = true
+  let paused = false
+  let wasPaused = false
   let smoothScrolling = false
   let smoothDeadline = 0
   let smoothTimer: ReturnType<typeof setTimeout> | null = null
@@ -89,6 +96,16 @@ export function createStickToBottomController(
   let touchStartY: number | null = null
   let touchTarget: EventTarget | null = null
   let lastEmittedPinned = true
+
+  function isCurrentlyPaused(): boolean {
+    const cur = paused || Boolean(options.isPaused?.())
+    if (wasPaused && !cur) {
+      cancelProgrammaticGuards()
+      lastScrollTop = el ? el.scrollTop : 0
+    }
+    wasPaused = cur
+    return cur
+  }
 
   function clearSmoothTimer() {
     if (smoothTimer !== null) {
@@ -123,7 +140,20 @@ export function createStickToBottomController(
     smoothScrolling = false
     smoothDeadline = 0
     userWantsStick = true
-    el.scrollTop = el.scrollHeight
+    const targetTop = el.scrollHeight
+    let usedScrollTo = false
+    if (typeof el.scrollTo === 'function') {
+      try {
+        el.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior })
+        usedScrollTo = true
+      } catch {
+        usedScrollTo = false
+      }
+    }
+    const maxTop = Math.max(0, el.scrollHeight - el.clientHeight)
+    if (!usedScrollTo || (maxTop > 0 && el.scrollTop < maxTop - 1.5)) {
+      el.scrollTop = targetTop
+    }
     programmaticTargetTop = el.scrollTop
     programmaticUntil = nowMs() + 120
     lastScrollTop = el.scrollTop
@@ -132,6 +162,12 @@ export function createStickToBottomController(
 
   function finishSmoothScroll() {
     if (!smoothScrolling) return
+    if (isCurrentlyPaused()) {
+      clearSmoothTimer()
+      smoothScrolling = false
+      smoothDeadline = 0
+      return
+    }
     clearSmoothTimer()
     smoothScrolling = false
     smoothDeadline = 0
@@ -151,7 +187,7 @@ export function createStickToBottomController(
   }
 
   function onScroll() {
-    if (!el) return
+    if (!el || isCurrentlyPaused()) return
     if (smoothScrolling && nowMs() >= smoothDeadline) {
       finishSmoothScroll()
       return
@@ -208,6 +244,7 @@ export function createStickToBottomController(
   }
 
   function onScrollEnd() {
+    if (isCurrentlyPaused()) return
     if (smoothScrolling) {
       finishSmoothScroll()
       return
@@ -220,7 +257,7 @@ export function createStickToBottomController(
   }
 
   function onWheel(ev: WheelEvent) {
-    if (!el || ev.deltaY >= 0) return
+    if (!el || isCurrentlyPaused() || ev.deltaY >= 0) return
     if (hasScrollableUpwardDescendant(ev.target, el)) return
     cancelProgrammaticGuards()
     if (el.scrollHeight > el.clientHeight) {
@@ -241,13 +278,14 @@ export function createStickToBottomController(
     userPointerActive = false
     activePointerId = null
     clearDocPointerListeners()
-    if (el && isAtBottomNow()) {
+    if (!isCurrentlyPaused() && el && isAtBottomNow()) {
       userWantsStick = true
       emitState()
     }
   }
 
   function onPointerDown(ev: PointerEvent) {
+    if (isCurrentlyPaused()) return
     userPointerActive = true
     activePointerId = typeof ev.pointerId === 'number' ? ev.pointerId : null
     cancelProgrammaticGuards()
@@ -262,6 +300,7 @@ export function createStickToBottomController(
   }
 
   function onPointerUp(ev: PointerEvent) {
+    if (!userPointerActive) return
     if (activePointerId !== null && typeof ev.pointerId === 'number' && ev.pointerId !== activePointerId) {
       return
     }
@@ -282,6 +321,7 @@ export function createStickToBottomController(
   }
 
   function onKeyDown(ev: KeyboardEvent) {
+    if (isCurrentlyPaused()) return
     if (
       ev.key === 'ArrowUp'
       || ev.key === 'PageUp'
@@ -297,12 +337,13 @@ export function createStickToBottomController(
   }
 
   function onTouchStart(ev: TouchEvent) {
+    if (isCurrentlyPaused()) return
     touchStartY = ev.touches[0]?.clientY ?? null
     touchTarget = ev.target
   }
 
   function onTouchMove(ev: TouchEvent) {
-    if (!el || touchStartY === null) return
+    if (!el || isCurrentlyPaused() || touchStartY === null) return
     const curY = ev.touches[0]?.clientY
     if (curY !== undefined && curY - touchStartY > 6) {
       if (hasScrollableUpwardDescendant(touchTarget || ev.target, el)) return
@@ -377,7 +418,7 @@ export function createStickToBottomController(
   }
 
   function onContentGrowth() {
-    if (!el) return
+    if (!el || isCurrentlyPaused()) return
     if (smoothScrolling) {
       if (nowMs() >= smoothDeadline) {
         finishSmoothScroll()
@@ -389,12 +430,29 @@ export function createStickToBottomController(
     }
   }
 
+  function pause() {
+    paused = true
+    wasPaused = true
+    cancelProgrammaticGuards()
+  }
+
+  function resume() {
+    paused = false
+    cancelProgrammaticGuards()
+    lastScrollTop = el ? el.scrollTop : 0
+    wasPaused = Boolean(options.isPaused?.())
+    emitState()
+  }
+
   return {
     attach,
     detach,
     pinNow,
     scrollToBottom,
     onContentGrowth,
+    pause,
+    resume,
+    isPaused: isCurrentlyPaused,
     isPinned: () => lastEmittedPinned,
     destroy: detach,
   }

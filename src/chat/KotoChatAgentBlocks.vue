@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { AlertTriangle, Check, ChevronRight, Loader2, Plug, Wrench } from 'lucide-vue-next'
 import { formatDuration, formatPrettyJson } from '../core/format'
-import KotoMarkdownView, { type MarkdownFileRef } from '../markdown/KotoMarkdownView.vue'
+import KotoMarkdownView, { type MarkdownFileRef, type MarkdownTocHeading } from '../markdown/KotoMarkdownView.vue'
 import type { MermaidConfig } from '../markdown/mermaid'
 import {
   resolveStreamRevealMs,
@@ -20,6 +20,11 @@ const props = withDefaults(
     fileRefs?: MarkdownFileRef[]
     mermaidConfig?: MermaidConfig
     linkInterceptor?: (href: string, anchor: HTMLAnchorElement, ev: MouseEvent) => boolean | void
+    allowHtml?: boolean
+    enableMermaid?: boolean
+    enableLightbox?: boolean
+    copyLabel?: string
+    copiedLabel?: string
     thinkingLabel?: string
     thoughtLabel?: string
     /** 透传给流式正文 KotoMarkdownView 的呈现配置 */
@@ -34,6 +39,11 @@ const props = withDefaults(
     fileRefs: () => [],
     mermaidConfig: undefined,
     linkInterceptor: undefined,
+    allowHtml: true,
+    enableMermaid: true,
+    enableLightbox: true,
+    copyLabel: '复制',
+    copiedLabel: '已复制',
     thinkingLabel: '正在思考…',
     thoughtLabel: '思考过程',
     streamRevealPreset: 'elegant',
@@ -46,6 +56,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'open-file': [item: MarkdownFileRef]
+  'toc-change': [headings: MarkdownTocHeading[]]
   'tool-click': [block: RenderBlock]
 }>()
 
@@ -197,71 +208,84 @@ watch(
       </div>
 
       <!-- 工具调用卡片 -->
-      <div
-        v-else-if="blk.kind === 'tool'"
-        class="koto-agent-tool"
-        :class="{ 'koto-frame-enter': animateFrames }"
-      >
-        <button
-          type="button"
-          class="koto-agent-tool-head"
-          @click="toggleTool(blk)"
+      <template v-else-if="blk.kind === 'tool'">
+        <slot
+          name="tool"
+          :block="blk"
+          :expanded="Boolean(expandedTools[blk.key])"
+          :toggle="() => toggleTool(blk)"
         >
-          <ChevronRight
-            class="koto-icon-sm koto-chevron koto-muted"
-            :class="{ 'is-open': expandedTools[blk.key] }"
-          />
-          <Loader2 v-if="blk.running" class="koto-icon-sm koto-spin koto-accent" />
-          <AlertTriangle v-else-if="blk.ok === false" class="koto-icon-sm koto-danger" />
-          <Check v-else class="koto-icon-sm koto-success" />
-          <Plug v-if="(blk.name || '').startsWith('mcp__')" class="koto-icon-xs koto-accent" />
-          <Wrench v-else class="koto-icon-xs koto-faint" />
-          <span class="koto-agent-tool-name">{{ blk.name || blk.label }}</span>
-          <span v-if="blk.label && blk.name && blk.label !== blk.name" class="koto-agent-tool-label">
-            {{ blk.label }}
-          </span>
-          <span v-if="!expandedTools[blk.key] && blk.args" class="koto-agent-tool-args-preview">
-            {{ blk.args }}
-          </span>
-          <slot name="tool-extra" :block="blk" />
-          <span v-if="blk.duration_ms !== undefined && blk.duration_ms !== null" class="koto-agent-tool-dur">
-            {{ formatDuration(blk.duration_ms) }}
-          </span>
-        </button>
-
-        <div v-if="blk.progress_lines?.length" class="koto-agent-tool-progress">
           <div
-            v-for="(pline, pIdx) in blk.progress_lines"
-            :key="pIdx"
-            class="koto-truncate"
+            class="koto-agent-tool"
             :class="{ 'koto-frame-enter': animateFrames }"
           >
-            ▸ {{ pline }}
-          </div>
-        </div>
+            <button
+              type="button"
+              class="koto-agent-tool-head"
+              @click="toggleTool(blk)"
+            >
+              <ChevronRight
+                class="koto-icon-sm koto-chevron koto-muted"
+                :class="{ 'is-open': expandedTools[blk.key] }"
+              />
+              <Loader2 v-if="blk.running" class="koto-icon-sm koto-spin koto-accent" />
+              <AlertTriangle v-else-if="blk.ok === false" class="koto-icon-sm koto-danger" />
+              <Check v-else class="koto-icon-sm koto-success" />
+              <Plug v-if="(blk.name || '').startsWith('mcp__')" class="koto-icon-xs koto-accent" />
+              <Wrench v-else class="koto-icon-xs koto-faint" />
+              <span class="koto-agent-tool-name">{{ blk.name || blk.label }}</span>
+              <span v-if="blk.label && blk.name && blk.label !== blk.name" class="koto-agent-tool-label">
+                {{ blk.label }}
+              </span>
+              <span v-if="!expandedTools[blk.key] && blk.args" class="koto-agent-tool-args-preview">
+                {{ blk.args }}
+              </span>
+              <slot name="tool-extra" :block="blk" />
+              <span v-if="blk.duration_ms !== undefined && blk.duration_ms !== null" class="koto-agent-tool-dur">
+                {{ formatDuration(blk.duration_ms) }}
+              </span>
+            </button>
 
-        <div v-if="expandedTools[blk.key]" class="koto-agent-tool-detail">
-          <div v-if="blk.args" class="koto-agent-tool-section">
-            <div class="koto-agent-tool-sec-label">参数</div>
-            <pre class="koto-agent-tool-pre">{{ formatPrettyJson(blk.args) }}</pre>
-          </div>
-          <div v-if="blk.output" class="koto-agent-tool-section">
-            <div class="koto-agent-tool-sec-label" :class="{ 'koto-danger': blk.ok === false }">
-              {{ blk.ok === false ? '错误输出' : '返回结果' }}
+            <div v-if="blk.progress_lines?.length" class="koto-agent-tool-progress">
+              <div
+                v-for="(pline, pIdx) in blk.progress_lines"
+                :key="pIdx"
+                class="koto-truncate"
+                :class="{ 'koto-frame-enter': animateFrames }"
+              >
+                ▸ {{ pline }}
+              </div>
             </div>
-            <pre class="koto-agent-tool-pre" :class="{ 'is-error': blk.ok === false }">{{ blk.output }}</pre>
+
+            <div v-if="expandedTools[blk.key]" class="koto-agent-tool-detail">
+              <div v-if="blk.args" class="koto-agent-tool-section">
+                <div class="koto-agent-tool-sec-label">参数</div>
+                <pre class="koto-agent-tool-pre">{{ formatPrettyJson(blk.args) }}</pre>
+              </div>
+              <div v-if="blk.output" class="koto-agent-tool-section">
+                <div class="koto-agent-tool-sec-label" :class="{ 'koto-danger': blk.ok === false }">
+                  {{ blk.ok === false ? '错误输出' : '返回结果' }}
+                </div>
+                <pre class="koto-agent-tool-pre" :class="{ 'is-error': blk.ok === false }">{{ blk.output }}</pre>
+              </div>
+              <div v-if="!blk.args && !blk.output" class="koto-faint">
+                {{ blk.running ? '正在执行工具，等待返回结果…' : '未保存参数与返回明细' }}
+              </div>
+            </div>
           </div>
-          <div v-if="!blk.args && !blk.output" class="koto-faint">
-            {{ blk.running ? '正在执行工具，等待返回结果…' : '未保存参数与返回明细' }}
-          </div>
-        </div>
-      </div>
+        </slot>
+      </template>
 
       <!-- 正文 Markdown -->
       <div v-else-if="blk.kind === 'text' && blk.text" class="koto-agent-text">
         <slot name="text" :block="blk">
           <KotoMarkdownView
             :content="blk.text"
+            :allow-html="allowHtml"
+            :enable-mermaid="enableMermaid"
+            :enable-lightbox="enableLightbox"
+            :copy-label="copyLabel"
+            :copied-label="copiedLabel"
             :streaming="Boolean(live && blk.streaming)"
             :stream-reveal-preset="streamRevealPreset"
             :stream-reveal-ms="streamRevealMs"
@@ -272,6 +296,7 @@ watch(
             :mermaid-config="mermaidConfig"
             :link-interceptor="linkInterceptor"
             @open-file="emit('open-file', $event)"
+            @toc-change="emit('toc-change', $event)"
           />
         </slot>
       </div>
