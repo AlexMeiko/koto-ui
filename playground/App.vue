@@ -88,14 +88,14 @@ function simulateFormSave() {
 const navItems: KotoNavItem[] = [
   { key: 'workbench', label: '后台套件演示', icon: LayoutDashboard, group: '核心能力' },
   { key: 'chat', label: 'AI 流式聊天区', icon: Bot, badge: 'SSE', group: '核心能力' },
-  { key: 'skinning', label: '零侵入换皮 (guchat)', icon: Palette, group: '宿主集成' },
+  { key: 'skinning', label: '零侵入换皮', icon: Palette, group: '宿主集成' },
 ]
 
 const demoRows = [
   { id: 1, name: 'koto-ui/core', kind: 'Pure TS', priority: 3, due_date: '2026-12-20', desc: 'HTTP/SSE 客户端、分页归一化、排序参数序列化、防竞态守卫' },
   { id: 2, name: 'koto-ui/chat', kind: 'TS + Vue', priority: 3, due_date: '2026-12-18', desc: 'WS+SSE 自愈传输、Agent 思考/工具流组件与智能跟底' },
   { id: 3, name: 'koto-ui/markdown', kind: 'TS + Vue', priority: 2, due_date: null as string | null, desc: '非阻塞流式长拖尾 + Shiki 39 语双主题 + 本地 KaTeX + Mermaid' },
-  { id: 4, name: 'koto-ui/ui', kind: 'Vue 3', priority: 1, due_date: '2026-12-28', desc: '26 个无 Tailwind 作用域组件 + 单/多列排序表格' },
+  { id: 4, name: 'koto-ui/ui', kind: 'Vue 3', priority: 1, due_date: '2026-12-28', desc: '31 个无 Tailwind 作用域组件 + 单/多列排序表格与表单套件' },
 ]
 
 const demoMd = [
@@ -139,7 +139,7 @@ async function simulateStream() {
 
 const skinDemoBlocks = computed(() => [
   { kind: 'reasoning' as const, key: 'sk-r', text: '这段思考过程和工具卡片已自动继承宿主的翡翠绿强调色与 14px 圆角。' },
-  { kind: 'tool' as const, key: 'sk-t', call_id: 'c1', name: 'guchat_fetch_history', label: '拉取聊天上下文', args: '{"room":"general"}', output: '{"messages":20}', ok: true, duration_ms: 19 },
+  { kind: 'tool' as const, key: 'sk-t', call_id: 'c1', name: 'fetch_chat_history', label: '拉取聊天上下文', args: '{"room":"general"}', output: '{"messages":20}', ok: true, duration_ms: 19 },
   { kind: 'text' as const, key: 'sk-tx', text: demoMd },
 ])
 
@@ -251,7 +251,7 @@ async function testConfirm() {
         :options="[
           { id: 1, label: 'Vue 3' },
           { id: 2, label: 'Go 开源 OA' },
-          { id: 3, label: 'guchat 换皮' },
+          { id: 3, label: '零侵入换皮' },
           { id: 4, label: 'Shiki + KaTeX' },
         ]"
       />
@@ -293,7 +293,7 @@ async function testConfirm() {
     <!-- Tab 3: 宿主零侵入换皮演示 -->
     <div v-else style="display: flex; flex-direction: column; gap: 1rem;">
       <KotoPageHeader
-        title="零侵入 CSS 变量换皮演示（模拟 Element Plus / guchat 宿主）"
+        title="零侵入 CSS 变量换皮演示（模拟 Element Plus 等第三方宿主）"
         subtitle="下方卡片仅覆盖 6 个 --koto-* 变量，组件代码零改动即融入宿主品牌色与圆角"
       />
       <div

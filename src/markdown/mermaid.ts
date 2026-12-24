@@ -1,6 +1,6 @@
 /**
  * 可插拔 Mermaid 渲染器（纯 TS）：
- * - 支持直接注入 ESM `mermaid` 实例（如 `guchat-frontend` 已装 `mermaid` npm 包），或配置本地离线脚本路径；
+ * - 支持直接注入 ESM `mermaid` 实例（如宿主项目已安装 `mermaid` npm 包），或配置本地离线脚本路径；
  * - 未配置时静默保留源码块，零外部 CDN 强依赖。
  */
 
