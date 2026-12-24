@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertCircle, Loader2 } from 'lucide-vue-next'
+import { Loader2 } from 'lucide-vue-next'
 import KotoButton from './KotoButton.vue'
 import KotoEmptyState from './KotoEmptyState.vue'
 
@@ -67,8 +67,14 @@ function onRetry() {
 
   <slot v-else-if="error" name="error" :error="error" :retry="onRetry">
     <div class="koto-detail-state koto-detail-state--error" role="alert">
-      <div class="koto-detail-error-icon">
-        <AlertCircle class="koto-icon-lg" />
+      <div class="koto-detail-error-icon" aria-hidden="true">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M9.7 5.4a2.3 2.3 0 1 1 4.6 0l-.95 8.4a1.35 1.35 0 0 1-2.7 0L9.7 5.4Z"
+            fill="currentColor"
+          />
+          <circle cx="12" cy="19.3" r="2.1" fill="currentColor" />
+        </svg>
       </div>
       <div class="koto-detail-error-title">{{ errorTitle }}</div>
       <div class="koto-detail-error-desc">{{ error }}</div>
