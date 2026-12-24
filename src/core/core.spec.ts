@@ -92,11 +92,16 @@ describe('koto-ui/core', () => {
 
   it('guards out-of-order async responses and formats common values', () => {
     const guard = createLatestRequestGuard()
+    expect(guard.current()).toBe(0)
     const s1 = guard.next()
+    expect(guard.current()).toBe(s1)
+    expect(guard.current()).toBe(s1) // read-only: does not increment
     const s2 = guard.next()
+    expect(guard.current()).toBe(s2)
     expect(guard.isLatest(s1)).toBe(false)
     expect(guard.isLatest(s2)).toBe(true)
     guard.invalidate()
+    expect(guard.current()).toBe(s2 + 1)
     expect(guard.isLatest(s2)).toBe(false)
 
     expect(formatBytes(2048)).toBe('2.0 KB')
