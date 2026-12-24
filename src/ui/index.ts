@@ -1,6 +1,7 @@
 import './ui.css'
 import type { App, Plugin } from 'vue'
 import { KOTO_CONFIG_KEY, withInstall, type KotoUiConfig } from './install'
+import { setKotoOverlayBaseZIndex } from './composables/useOverlayStack'
 
 import _KotoAlertBanner from './components/KotoAlertBanner.vue'
 import _KotoAppShell from './components/KotoAppShell.vue'
@@ -18,15 +19,20 @@ import _KotoFilterBar from './components/KotoFilterBar.vue'
 import _KotoFormActions from './components/KotoFormActions.vue'
 import _KotoFormField from './components/KotoFormField.vue'
 import _KotoImageLightbox from './components/KotoImageLightbox.vue'
+import _KotoInput from './components/KotoInput.vue'
+import _KotoLoadingOverlay from './components/KotoLoadingOverlay.vue'
 import _KotoModal from './components/KotoModal.vue'
 import _KotoPageHeader from './components/KotoPageHeader.vue'
 import _KotoPagination from './components/KotoPagination.vue'
+import _KotoPopover from './components/KotoPopover.vue'
 import _KotoProgressBar from './components/KotoProgressBar.vue'
 import _KotoSearchInput from './components/KotoSearchInput.vue'
 import _KotoSegmentedTabs from './components/KotoSegmentedTabs.vue'
+import _KotoSelect from './components/KotoSelect.vue'
 import _KotoSwitch from './components/KotoSwitch.vue'
 import _KotoSwitchField from './components/KotoSwitchField.vue'
 import _KotoTagMultiSelect from './components/KotoTagMultiSelect.vue'
+import _KotoTextarea from './components/KotoTextarea.vue'
 import _KotoToastContainer from './components/KotoToastContainer.vue'
 
 export const KotoAlertBanner = withInstall(_KotoAlertBanner, 'KotoAlertBanner')
@@ -45,15 +51,20 @@ export const KotoFilterBar = withInstall(_KotoFilterBar, 'KotoFilterBar')
 export const KotoFormActions = withInstall(_KotoFormActions, 'KotoFormActions')
 export const KotoFormField = withInstall(_KotoFormField, 'KotoFormField')
 export const KotoImageLightbox = withInstall(_KotoImageLightbox, 'KotoImageLightbox')
+export const KotoInput = withInstall(_KotoInput, 'KotoInput')
+export const KotoLoadingOverlay = withInstall(_KotoLoadingOverlay, 'KotoLoadingOverlay')
 export const KotoModal = withInstall(_KotoModal, 'KotoModal')
 export const KotoPageHeader = withInstall(_KotoPageHeader, 'KotoPageHeader')
 export const KotoPagination = withInstall(_KotoPagination, 'KotoPagination')
+export const KotoPopover = withInstall(_KotoPopover, 'KotoPopover')
 export const KotoProgressBar = withInstall(_KotoProgressBar, 'KotoProgressBar')
 export const KotoSearchInput = withInstall(_KotoSearchInput, 'KotoSearchInput')
 export const KotoSegmentedTabs = withInstall(_KotoSegmentedTabs, 'KotoSegmentedTabs')
+export const KotoSelect = withInstall(_KotoSelect, 'KotoSelect')
 export const KotoSwitch = withInstall(_KotoSwitch, 'KotoSwitch')
 export const KotoSwitchField = withInstall(_KotoSwitchField, 'KotoSwitchField')
 export const KotoTagMultiSelect = withInstall(_KotoTagMultiSelect, 'KotoTagMultiSelect')
+export const KotoTextarea = withInstall(_KotoTextarea, 'KotoTextarea')
 export const KotoToastContainer = withInstall(_KotoToastContainer, 'KotoToastContainer')
 
 const UI_COMPONENTS = {
@@ -73,15 +84,20 @@ const UI_COMPONENTS = {
   FormActions: KotoFormActions,
   FormField: KotoFormField,
   ImageLightbox: KotoImageLightbox,
+  Input: KotoInput,
+  LoadingOverlay: KotoLoadingOverlay,
   Modal: KotoModal,
   PageHeader: KotoPageHeader,
   Pagination: KotoPagination,
+  Popover: KotoPopover,
   ProgressBar: KotoProgressBar,
   SearchInput: KotoSearchInput,
   SegmentedTabs: KotoSegmentedTabs,
+  Select: KotoSelect,
   Switch: KotoSwitch,
   SwitchField: KotoSwitchField,
   TagMultiSelect: KotoTagMultiSelect,
+  Textarea: KotoTextarea,
   ToastContainer: KotoToastContainer,
 }
 
@@ -89,6 +105,9 @@ export function createKotoUI(options: KotoUiConfig = {}): Plugin {
   return {
     install(app: App) {
       const prefix = options.prefix ?? 'Koto'
+      if (typeof options.baseZIndex === 'number') {
+        setKotoOverlayBaseZIndex(options.baseZIndex)
+      }
       app.provide(KOTO_CONFIG_KEY, options)
       for (const [shortName, comp] of Object.entries(UI_COMPONENTS)) {
         app.component(`${prefix}${shortName}`, comp)
@@ -105,6 +124,9 @@ export { isImageAttachment } from './components/KotoImageLightbox.vue'
 export type { LightboxImageItem } from './components/KotoImageLightbox.vue'
 export type { KotoBadgeTone } from './components/KotoBadge.vue'
 export type { KotoTabOption } from './components/KotoSegmentedTabs.vue'
+export { KOTO_LOADING_OVERLAY_KEY } from './components/KotoLoadingOverlay.vue'
+export type { KotoSelectChangeOption, KotoSelectCheckStyle, KotoSelectOption } from './components/KotoSelect.vue'
+export type { KotoTextareaAutosizeConfig } from './components/KotoTextarea.vue'
 export type {
   KotoSortOrder,
   KotoTableColumn,
@@ -119,6 +141,9 @@ export type { KotoTagOption } from './components/KotoTagMultiSelect.vue'
 export type { KotoNavItem } from './components/KotoAppShell.vue'
 
 export * from './composables/useOverlayStack'
+export * from './composables/useFloatingPosition'
+export * from './composables/useImeComposition'
+export * from './composables/useKotoForm'
 export * from './composables/useKotoUi'
 export * from './composables/usePagedTable'
 export * from './composables/useSplitPane'
