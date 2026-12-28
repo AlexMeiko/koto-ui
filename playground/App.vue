@@ -20,6 +20,7 @@ import {
   KotoMarkdownView,
   KotoModal,
   KotoPageHeader,
+  KotoSelect,
   KotoSwitchField,
   KotoTagMultiSelect,
   KotoToastContainer,
@@ -40,7 +41,12 @@ const collapsed = ref(false)
 const selectedTags = ref<Array<number | string>>([1, 3])
 const lightboxOpen = ref(false)
 const filterKw = ref('')
-const filterKind = ref('')
+const filterKinds = ref<string[]>([])
+const kindOptions = [
+  { label: 'Pure TS', value: 'Pure TS', searchText: 'core ts' },
+  { label: 'TS + Vue', value: 'TS + Vue', searchText: 'chat markdown vue' },
+  { label: 'Vue 3', value: 'Vue 3', searchText: 'ui component vue3' },
+] as const
 const switchNotify = ref(true)
 const switchDangerLock = ref(false)
 const detailDemoState = ref<'ready' | 'loading' | 'error' | 'empty'>('ready')
@@ -61,18 +67,18 @@ function toggleTableMultiMode() {
 
 const filteredDemoRows = computed(() =>
   demoRows.filter((r) => {
-    if (filterKind.value && r.kind !== filterKind.value) return false
+    if (filterKinds.value.length > 0 && !filterKinds.value.includes(r.kind)) return false
     const kw = filterKw.value.trim().toLowerCase()
     if (!kw) return true
     return `${r.name} ${r.desc}`.toLowerCase().includes(kw)
   }),
 )
 
-const activeFilterCount = computed(() => (filterKw.value.trim() ? 1 : 0) + (filterKind.value ? 1 : 0))
+const activeFilterCount = computed(() => (filterKw.value.trim() ? 1 : 0) + filterKinds.value.length)
 
 function resetWorkbenchFilters() {
   filterKw.value = ''
-  filterKind.value = ''
+  filterKinds.value = []
 }
 
 function simulateFormSave() {
@@ -168,9 +174,9 @@ async function testConfirm() {
       </KotoButton>
     </template>
 
-    <!-- Tab 1: 后台套件 -->
+    <!-- Tab 1: 通用 UI 套件 -->
     <div v-if="activeTab === 'workbench'" style="display: flex; flex-direction: column; gap: 1rem;">
-      <KotoPageHeader title="koto-ui 企业后台与 AI 聊天套件" subtitle="零 Tailwind 运行时依赖 · 独立作用域 CSS · 支持多入口按需引入">
+      <KotoPageHeader title="koto-ui 通用组件与 AI 流式套件" subtitle="零 Tailwind 运行时依赖 · 独立作用域 CSS · 支持多入口按需引入">
         <template #actions>
           <KotoButton size="sm" @click="modalOpen = true">防误关弹窗</KotoButton>
           <KotoButton size="sm" @click="testConfirm">测试确认框</KotoButton>
@@ -184,12 +190,18 @@ async function testConfirm() {
         placeholder="筛选模块名称或能力（Esc 一键清空）…"
         @reset="resetWorkbenchFilters"
       >
-        <select v-model="filterKind" class="koto-input koto-input--sm" style="width: auto; padding-left: 10px;">
-          <option value="">全部分层</option>
-          <option value="Pure TS">Pure TS</option>
-          <option value="TS + Vue">TS + Vue</option>
-          <option value="Vue 3">Vue 3</option>
-        </select>
+        <KotoSelect
+          v-model="filterKinds"
+          multiple
+          searchable
+          show-select-all
+          clearable
+          size="sm"
+          placeholder="全部分层"
+          search-placeholder="筛选分层…"
+          style="width: 196px;"
+          :options="kindOptions"
+        />
       </KotoFilterBar>
 
       <KotoDetailState
@@ -250,7 +262,7 @@ async function testConfirm() {
         v-model="selectedTags"
         :options="[
           { id: 1, label: 'Vue 3' },
-          { id: 2, label: 'Go 开源 OA' },
+          { id: 2, label: 'AI 流式对话' },
           { id: 3, label: '零侵入换皮' },
           { id: 4, label: 'Shiki + KaTeX' },
         ]"
