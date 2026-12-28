@@ -1,44 +1,44 @@
-# Koto Agent Streaming Protocol（SSE / WebSocket 帧契约与 Go 服务端参考）
+# Koto Agent Streaming Protocol (SSE / WebSocket Frame Contract & Go Reference)
 
-`koto-ui/chat` 遵循一套后端无关的 JSON 流式帧协议，无论服务端是 **Go（`net/http` / Gin / Fiber + `go-redis`）**、**Python（Django / FastAPI）** 还是 **Node.js**，只要按本规范吐出 SSE 帧，前端 `useAgentStream` 与 `KotoChatAgentBlocks` 即可零改动支持：
+`koto-ui/chat` follows a backend-agnostic JSON streaming frame protocol. Whether your server runs **Go (`net/http` / Gin / Fiber + `go-redis`)**, **Python (Django / FastAPI)**, or **Node.js**, emitting SSE frames matching this contract unlocks zero-config support in `useAgentStream` and `KotoChatAgentBlocks`:
 
-- 思考过程实时流式展开 & 结束后自动折叠
-- 多轮工具调用卡片（开始 / 实时进度行 / 结束耗时与入出参）
-- 正文增量 Markdown（Shiki + KaTeX 零闪烁渲染）
-- 刷新页面 / 切换房间 / 断网后的 **`turn_id` + `after_id` 断点续传**
-- 跨进程安全停止（`abort`）
+- Live reasoning expansion during generation & automatic collapse on completion
+- Multi-round tool call cards (start / intermediate progress lines / completion duration & args/output)
+- Incremental Markdown body rendering (Shiki + KaTeX zero-flicker streaming)
+- **`turn_id` + `after_id` seamless resume** across page reloads, room switches, and network drops
+- Safe cross-process cancellation (`abort`)
 
 ---
 
-## 1. SSE 传输格式
+## 1. SSE Transport Headers & Wire Format
 
 - `Content-Type: text/event-stream; charset=utf-8`
 - `Cache-Control: no-cache, no-transform`
-- `X-Accel-Buffering: no`（禁止 Nginx 缓冲）
-- 每帧格式：`data: <JSON>\n\n`；空闲保活注释：`: keepalive\n\n`
+- `X-Accel-Buffering: no` (disables Nginx proxy buffering)
+- Event frame: `data: <JSON>\n\n`; idle heartbeat comment: `: keepalive\n\n`
 
-## 2. 标准帧结构（`AgentStreamFrame`）
+## 2. Standard Frame Schema (`AgentStreamFrame`)
 
-所有帧均包含 `phase` 字段，并建议携带 `room_id`、`turn_id`、`stream_id`（例如 Redis Stream Entry ID `1734912000000-0`）：
+Every frame includes a `phase` discriminator and is recommended to carry `room_id`, `turn_id`, and `stream_id` (e.g. Redis Stream entry ID `1734912000000-0`):
 
-| `phase` | 含义 | 关键字段 |
+| `phase` | Meaning | Key Fields |
 | :--- | :--- | :--- |
-| `start` | 轮次开始 | `room_id`, `turn_id`, `stream_id` |
-| `reasoning` | 思考过程（**同 `round` 传累计文本**） | `round`, `text` |
-| `tool` (`step: "start"`) | 工具开始执行 | `round`, `call_id`, `name`, `label`, `args` |
-| `tool_progress` | 耗时工具中间进度行 | `call_id`, `name`, `progress: { summary }` |
-| `tool` (`step: "end"`) | 工具执行结束 | `round`, `call_id`, `name`, `ok`, `output`, `duration_ms`, `workspace_updated?` |
-| `delta` | 正文输出（**同 `round` 传累计文本**） | `round`, `text` |
-| `done` | 正常终态 | `id`, `content`, `reasoning?`, `steps?`, `events?`, `usage?`, `latency_ms?`, `message?` |
-| `aborted` | 人工停止终态 | `room_id`, `turn_id` |
-| `error` | 异常终态 | `detail` |
+| `start` | Turn started | `room_id`, `turn_id`, `stream_id` |
+| `reasoning` | Reasoning stream (**cumulative text within same `round`**) | `round`, `text` |
+| `tool` (`step: "start"`) | Tool invocation started | `round`, `call_id`, `name`, `label`, `args` |
+| `tool_progress` | Intermediate progress update | `call_id`, `name`, `progress: { summary }` |
+| `tool` (`step: "end"`) | Tool invocation completed | `round`, `call_id`, `name`, `ok`, `output`, `duration_ms`, `workspace_updated?` |
+| `delta` | Response text (**cumulative text within same `round`**) | `round`, `text` |
+| `done` | Normal terminal frame | `id`, `content`, `reasoning?`, `steps?`, `events?`, `usage?`, `latency_ms?`, `message?` |
+| `aborted` | User-cancelled terminal frame | `room_id`, `turn_id` |
+| `error` | Error terminal frame | `detail` |
 
-> **为什么 `reasoning` / `delta` 在同 `round` 内推荐传累计文本？**
-> 结合节流（如每 60ms 或每累计 24 字推一帧），即使网络抖动或中途重连，客户端收到最新一帧即可保证内容完整一致，不会出现半个 UTF-8 字符或丢字错位。
+> **Why send cumulative `text` within a `round` for `reasoning` and `delta`?**
+> Combined with server-side throttling (e.g. every 60ms or 24 chars), receiving the latest frame after network jitter or reconnect guarantees an intact, consistent snapshot with zero split UTF-8 characters or missing chunks.
 
 ---
 
-## 3. Go 服务端最小实现参考（`net/http` + `go-redis` Redis Stream）
+## 3. Minimal Go Server Reference (`net/http` + `go-redis` Redis Stream)
 
 ```go
 package agentstream
@@ -55,7 +55,7 @@ import (
 
 func streamKey(turnID string) string { return "koto:turn:" + turnID + ":stream" }
 
-// Worker 侧写入单帧到 Redis Stream
+// AppendFrame writes a single stream frame from the agent worker into Redis Stream.
 func AppendFrame(ctx context.Context, rdb *redis.Client, turnID string, frame map[string]any) (string, error) {
 	frame["turn_id"] = turnID
 	raw, err := json.Marshal(frame)
@@ -74,7 +74,7 @@ func AppendFrame(ctx context.Context, rdb *redis.Client, turnID string, frame ma
 	return id, err
 }
 
-// HTTP GET SSE 断点续传端点：GET /api/v1/chat/stream?turn_id=xxx&after_id=0-0
+// HandleResumeSSE serves resumable SSE: GET /api/v1/chat/stream?turn_id=xxx&after_id=0-0
 func HandleResumeSSE(rdb *redis.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		turnID := r.URL.Query().Get("turn_id")

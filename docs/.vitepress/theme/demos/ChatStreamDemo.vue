@@ -16,14 +16,23 @@ import {
   type KotoStreamRevealStyle,
 } from '../../../../src/markdown'
 import { KotoButton } from '../../../../src/ui'
+import { useDocsLang } from '../composables/useDocsLang'
 
-const SAMPLE_REASONING = [
+const isZh = useDocsLang()
+
+const SAMPLE_REASONING_ZH = [
   '先检查当前项目架构并检索 Agent 流式帧协议规范…',
   '确认需覆盖段落、多列表格、块级/行内 KaTeX 公式与 Go SSE 代码块。',
   '准备按标准 AgentStreamFrame 顺序推送工具进度与正文增量。',
 ].join('\n')
 
-const SAMPLE_MD = [
+const SAMPLE_REASONING_EN = [
+  'Inspecting project architecture and loading the Agent streaming frame spec…',
+  'Covering prose, multi-column tables, inline/block KaTeX math, and a Go SSE snippet.',
+  'Ready to emit tool progress and cumulative text deltas via AgentStreamFrame.',
+].join('\n')
+
+const SAMPLE_MD_ZH = [
   '### 流式渲染综合演示（真实 Shiki + KaTeX + 表格）',
   '',
   '这段正文混合了 **行内加粗**、`koto-ui/markdown` 代码、行内公式 $O(n \\log n)$、数字开头公式 $2\\pi r$ 与价格 $100 ~ $200（不会被误判为公式）。',
@@ -55,11 +64,43 @@ const SAMPLE_MD = [
   '整轮输出完成后原地收尾，不闪屏、不丢选区，右侧明暗主题切换时 Shiki 代码块同样零闪烁。',
 ].join('\n')
 
-const SPEED_PRESETS = [
-  { label: '28 字/s', value: 28 },
-  { label: '65 字/s', value: 65 },
-  { label: '180 字/s', value: 180 },
-] as const
+const SAMPLE_MD_EN = [
+  '### Streaming Markdown Demo (Real Shiki + KaTeX + Tables)',
+  '',
+  'This paragraph mixes **bold text**, `koto-ui/markdown` inline code, inline math $O(n \\log n)$, digit-leading math $2\\pi r$, and currency $100 ~ $200 (never misparsed as math).',
+  '',
+  '| Block Type | Streaming Strategy | Full Re-Renders |',
+  '| --- | --- | --- |',
+  '| Prose | Frozen prefix + smooth linear reveal tail | 0 |',
+  '| Markdown Table | Stable header on row 1 + cell-by-cell sync | 0 |',
+  '| Display Math | Soft source preview → in-place optical dissolve | 0 |',
+  '| Shiki Code | Locked frame + timestamp-preserved highlight | 0 |',
+  '',
+  'Multi-line display math cross-dissolves in place the moment `$$` closes:',
+  '',
+  '$$',
+  '\\text{Attention}(Q, K, V) = \\text{softmax}\\left(\\frac{Q K^T}{\\sqrt{d_k}}\\right) V',
+  '$$',
+  '',
+  '```go',
+  'func StreamAgent(w http.ResponseWriter, r *http.Request) {',
+  '    // Disable proxy buffering and flush AgentStreamFrame chunks',
+  '    w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")',
+  '    for _, chunk := range chunks {',
+  '        fmt.Fprintf(w, "data: %s\\n\\n", encodeDelta(chunk))',
+  '        w.(http.Flusher).Flush()',
+  '    }',
+  '}',
+  '```',
+  '',
+  'Completion settles cleanly in place without flicker or selection loss — even when toggling light and dark themes.',
+].join('\n')
+
+const speedPresets = computed(() => [
+  { label: isZh.value ? '28 字/s' : '28 c/s', value: 28 },
+  { label: isZh.value ? '65 字/s' : '65 c/s', value: 65 },
+  { label: isZh.value ? '180 字/s' : '180 c/s', value: 180 },
+])
 
 const revealMs = ref<number>(KOTO_STREAM_REVEAL_PRESETS.elegant)
 const blurPx = ref<number>(2)
@@ -70,16 +111,30 @@ const isFeeding = ref<boolean>(false)
 const avatarShape = ref<'rounded' | 'circle'>('circle')
 const customToolSlot = ref<boolean>(false)
 
-// 切换到打字机默认勾选光标，但允许用户在任何模式下手动取消或打开
 watch(streamStyle, (style) => {
   showCursor.value = style === 'typewriter'
 })
 
-const messages = ref<ChatMessageItem[]>([
-  { id: 1, is_agent: false, sender_name: 'guwolf', content: '演示一下 AI 思考折叠、工具进度回显，以及正文/表格/公式/代码块的流式渐显效果。' },
-])
+function buildInitialPrompt(): ChatMessageItem {
+  return {
+    id: 1,
+    is_agent: false,
+    sender_name: 'guwolf',
+    content: isZh.value
+      ? '演示一下 AI 思考折叠、工具进度回显，以及正文/表格/公式/代码块的流式渐显效果。'
+      : 'Show me collapsible AI reasoning, live tool progress, and streaming prose, tables, math, and Shiki code.',
+  }
+}
+
+const messages = ref<ChatMessageItem[]>([buildInitialPrompt()])
 const stream = ref(createEmptyStreamState(1, false))
 const liveBlocks = computed(() => streamBlocksToRenderBlocks(stream.value.blocks))
+
+watch(isZh, () => {
+  if (!stream.value.active && messages.value.length === 1) {
+    messages.value = [buildInitialPrompt()]
+  }
+})
 
 let runToken = 0
 let rafId: number | null = null
@@ -109,7 +164,11 @@ function applyFrame(frame: Record<string, unknown>) {
 function playDemo() {
   stopDemo()
   const myToken = ++runToken
-  messages.value = messages.value.slice(0, 1)
+  const zh = isZh.value
+  const sampleReasoning = zh ? SAMPLE_REASONING_ZH : SAMPLE_REASONING_EN
+  const sampleMd = zh ? SAMPLE_MD_ZH : SAMPLE_MD_EN
+
+  messages.value = [buildInitialPrompt()]
   applyFrame({ phase: 'start', room_id: 1, turn_id: `docs-${myToken}` })
 
   type Stage = 'reasoning' | 'tools' | 'answer' | 'settling'
@@ -131,13 +190,13 @@ function playDemo() {
 
     if (stage === 'reasoning') {
       const rSpeed = Math.max(48, speedCps.value * 1.15)
-      if (reasoningPos < SAMPLE_REASONING.length) {
+      if (reasoningPos < sampleReasoning.length) {
         reasoningCarry += (rSpeed * dt) / 1000
         if (reasoningCarry >= 1) {
           const emit = Math.floor(reasoningCarry)
           reasoningCarry -= emit
-          reasoningPos = Math.min(SAMPLE_REASONING.length, reasoningPos + emit)
-          applyFrame({ phase: 'reasoning', round: 1, text: SAMPLE_REASONING.slice(0, reasoningPos) })
+          reasoningPos = Math.min(sampleReasoning.length, reasoningPos + emit)
+          applyFrame({ phase: 'reasoning', round: 1, text: sampleReasoning.slice(0, reasoningPos) })
         }
       } else {
         reasoningHoldMs += dt
@@ -162,7 +221,7 @@ function playDemo() {
           step: 'start',
           call_id: 'c1',
           name: 'read_protocol',
-          label: '读取流式协议规范',
+          label: zh ? '读取流式协议规范' : 'Read streaming protocol spec',
           args: '{"file":"AGENT_STREAM_PROTOCOL.md"}',
         })
       } else if (toolStep === 1 && toolElapsedMs >= 340) {
@@ -171,7 +230,11 @@ function playDemo() {
           phase: 'tool_progress',
           call_id: 'c1',
           name: 'read_protocol',
-          progress: { summary: '已匹配 Go net/http + Redis Stream 参考实现…' },
+          progress: {
+            summary: zh
+              ? '已匹配 Go net/http + Redis Stream 参考实现…'
+              : 'Matched Go net/http + Redis Stream reference…',
+          },
         })
       } else if (toolStep === 2 && toolElapsedMs >= 720) {
         toolStep = 3
@@ -198,15 +261,14 @@ function playDemo() {
       if (answerCarry >= 1) {
         const emit = Math.floor(answerCarry)
         answerCarry -= emit
-        answerPos = Math.min(SAMPLE_MD.length, answerPos + emit)
-        applyFrame({ phase: 'delta', round: 2, text: SAMPLE_MD.slice(0, answerPos) })
+        answerPos = Math.min(sampleMd.length, answerPos + emit)
+        applyFrame({ phase: 'delta', round: 2, text: sampleMd.slice(0, answerPos) })
       }
-      if (answerPos < SAMPLE_MD.length) {
+      if (answerPos < sampleMd.length) {
         rafId = requestAnimationFrame(tick)
         return
       }
 
-      // 文本推送完毕：立即停止尾部光标闪烁，通知正文块自然收尾并等待完整拖尾渐显完成（无 700ms 截断）
       stage = 'settling'
       isFeeding.value = false
       for (const blk of stream.value.blocks) {
@@ -226,8 +288,8 @@ function playDemo() {
         applyFrame({
           phase: 'done',
           id: Date.now(),
-          content: SAMPLE_MD,
-          reasoning: SAMPLE_REASONING,
+          content: sampleMd,
+          reasoning: sampleReasoning,
           blocks: committedBlocks,
         })
       }, settleWaitMs)
@@ -240,7 +302,7 @@ function playDemo() {
 function resetDemo() {
   stopDemo()
   stream.value = createEmptyStreamState(1, false)
-  messages.value = messages.value.slice(0, 1)
+  messages.value = [buildInitialPrompt()]
 }
 
 onBeforeUnmount(() => stopDemo())
@@ -249,31 +311,36 @@ onBeforeUnmount(() => stopDemo())
 <template>
   <div class="vp-raw koto-demo-box">
     <div class="koto-demo-section-title">
-      <span>点击播放体验真实 Shiki + KaTeX + 表格流式渲染（右上角切浅/深色零闪烁）</span>
+      <span>
+        {{
+          isZh
+            ? '点击播放体验真实 Shiki + KaTeX + 表格流式渲染（右上角切浅/深色零闪烁）'
+            : 'Press Play for real Shiki + KaTeX + table streaming (zero flicker on theme switch)'
+        }}
+      </span>
       <div class="koto-demo-row">
         <KotoButton size="xs" @click="resetDemo">
-          <RotateCcw class="koto-icon-xs" /> 重置
+          <RotateCcw class="koto-icon-xs" /> {{ isZh ? '重置' : 'Reset' }}
         </KotoButton>
         <KotoButton size="sm" variant="primary" :loading="stream.active" @click="playDemo">
-          <Play class="koto-icon-xs" /> 播放 AI 流式回复
+          <Play class="koto-icon-xs" /> {{ isZh ? '播放 AI 流式回复' : 'Play AI Stream' }}
         </KotoButton>
       </div>
     </div>
 
-    <!-- Interactive Effect, Speed & Preset Bar -->
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem 1rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid var(--koto-border-soft); background: var(--koto-soft); font-size: 12px;">
       <div class="koto-demo-row" style="gap: 0.3rem;">
-        <span style="color: var(--koto-muted);">效果：</span>
-        <KotoButton size="xs" :variant="streamStyle === 'silk' ? 'primary' : 'secondary'" @click="streamStyle = 'silk'">线性模糊+透明</KotoButton>
-        <KotoButton size="xs" :variant="streamStyle === 'wash' ? 'primary' : 'secondary'" @click="streamStyle = 'wash'">线性扫光</KotoButton>
-        <KotoButton size="xs" :variant="streamStyle === 'typewriter' ? 'primary' : 'secondary'" @click="streamStyle = 'typewriter'">打字机</KotoButton>
-        <KotoButton size="xs" :variant="streamStyle === 'none' ? 'primary' : 'secondary'" @click="streamStyle = 'none'">无效果</KotoButton>
+        <span style="color: var(--koto-muted);">{{ isZh ? '效果：' : 'Effect:' }}</span>
+        <KotoButton size="xs" :variant="streamStyle === 'silk' ? 'primary' : 'secondary'" @click="streamStyle = 'silk'">{{ isZh ? '线性模糊+透明' : 'Silk' }}</KotoButton>
+        <KotoButton size="xs" :variant="streamStyle === 'wash' ? 'primary' : 'secondary'" @click="streamStyle = 'wash'">{{ isZh ? '线性扫光' : 'Wash' }}</KotoButton>
+        <KotoButton size="xs" :variant="streamStyle === 'typewriter' ? 'primary' : 'secondary'" @click="streamStyle = 'typewriter'">{{ isZh ? '打字机' : 'Typewriter' }}</KotoButton>
+        <KotoButton size="xs" :variant="streamStyle === 'none' ? 'primary' : 'secondary'" @click="streamStyle = 'none'">{{ isZh ? '无效果' : 'None' }}</KotoButton>
       </div>
 
       <div class="koto-demo-row" style="gap: 0.3rem;">
-        <span style="color: var(--koto-muted);">流速：</span>
+        <span style="color: var(--koto-muted);">{{ isZh ? '流速：' : 'Speed:' }}</span>
         <KotoButton
-          v-for="preset in SPEED_PRESETS"
+          v-for="preset in speedPresets"
           :key="preset.value"
           size="xs"
           :variant="speedCps === preset.value ? 'primary' : 'secondary'"
@@ -284,7 +351,7 @@ onBeforeUnmount(() => stopDemo())
       </div>
 
       <div v-if="streamStyle === 'silk' || streamStyle === 'wash'" class="koto-demo-row" style="gap: 0.3rem;">
-        <span style="color: var(--koto-muted);">渐显档位：</span>
+        <span style="color: var(--koto-muted);">{{ isZh ? '渐显档位：' : 'Reveal:' }}</span>
         <KotoButton size="xs" :variant="revealMs === 300 ? 'primary' : 'secondary'" @click="revealMs = 300">300ms</KotoButton>
         <KotoButton size="xs" :variant="revealMs === 480 ? 'primary' : 'secondary'" @click="revealMs = 480">480ms</KotoButton>
         <KotoButton size="xs" :variant="revealMs === 660 ? 'primary' : 'secondary'" @click="revealMs = 660">660ms</KotoButton>
@@ -296,35 +363,39 @@ onBeforeUnmount(() => stopDemo())
           step="20"
           class="koto-input koto-input--sm"
           style="width: 72px; padding-left: 8px; height: 24px;"
-          aria-label="自定义渐显时长（毫秒）"
+          :aria-label="isZh ? '自定义渐显时长（毫秒）' : 'Custom reveal duration (ms)'"
         />
         <span style="color: var(--koto-muted);">ms</span>
       </div>
 
       <div v-if="streamStyle === 'silk'" class="koto-demo-row" style="gap: 0.35rem;">
-        <span style="color: var(--koto-muted);">模糊 {{ blurPx.toFixed(1) }}px</span>
+        <span style="color: var(--koto-muted);">{{ isZh ? '模糊' : 'Blur' }} {{ blurPx.toFixed(1) }}px</span>
         <input v-model.number="blurPx" type="range" min="0" max="4" step="0.2" style="width: 72px;" />
       </div>
 
       <label class="koto-check-item" style="font-size: 12px; color: var(--koto-muted);">
         <input v-model="showCursor" type="checkbox" />
-        <span>尾部光标</span>
+        <span>{{ isZh ? '尾部光标' : 'Caret' }}</span>
       </label>
 
       <div class="koto-demo-row" style="gap: 0.3rem;">
-        <span style="color: var(--koto-muted);">头像：</span>
-        <KotoButton size="xs" :variant="avatarShape === 'circle' ? 'primary' : 'secondary'" @click="avatarShape = 'circle'">圆形</KotoButton>
-        <KotoButton size="xs" :variant="avatarShape === 'rounded' ? 'primary' : 'secondary'" @click="avatarShape = 'rounded'">圆角</KotoButton>
+        <span style="color: var(--koto-muted);">{{ isZh ? '头像：' : 'Avatar:' }}</span>
+        <KotoButton size="xs" :variant="avatarShape === 'circle' ? 'primary' : 'secondary'" @click="avatarShape = 'circle'">{{ isZh ? '圆形' : 'Circle' }}</KotoButton>
+        <KotoButton size="xs" :variant="avatarShape === 'rounded' ? 'primary' : 'secondary'" @click="avatarShape = 'rounded'">{{ isZh ? '圆角' : 'Rounded' }}</KotoButton>
       </div>
 
       <label class="koto-check-item" style="font-size: 12px; color: var(--koto-muted);">
         <input v-model="customToolSlot" type="checkbox" />
-        <span>自定义 #tool 卡片</span>
+        <span>{{ isZh ? '自定义 #tool 卡片' : 'Custom #tool slot' }}</span>
       </label>
     </div>
 
     <div style="height: 440px; border: 1px solid var(--koto-border); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden;">
-      <KotoChatTimeline :items="messages" :streaming="stream.active">
+      <KotoChatTimeline
+        :items="messages"
+        :streaming="stream.active"
+        :scroll-to-bottom-label="isZh ? '回到底部' : 'Scroll to bottom'"
+      >
         <template #message="{ item }">
           <div style="display: flex; gap: 0.65rem; align-items: flex-start;">
             <KotoChatAvatar :name="item.sender_name" :is-agent="item.is_agent" :shape="avatarShape" :size="32">
@@ -332,11 +403,19 @@ onBeforeUnmount(() => stopDemo())
             </KotoChatAvatar>
             <div style="flex: 1; min-width: 0;">
               <div style="font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--koto-ink);">{{ item.sender_name }}</div>
-              <KotoChatAgentBlocks v-if="item.is_agent" :blocks="messageToBlocks(item)" :live="false">
+              <KotoChatAgentBlocks
+                v-if="item.is_agent"
+                :blocks="messageToBlocks(item)"
+                :live="false"
+                :thinking-label="isZh ? '正在思考…' : 'Thinking…'"
+                :thought-label="isZh ? '思考过程' : 'Reasoning'"
+                :copy-label="isZh ? '复制' : 'Copy'"
+                :copied-label="isZh ? '已复制' : 'Copied'"
+              >
                 <template v-if="customToolSlot" #tool="{ block, expanded, toggle }">
                   <div style="padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px dashed var(--koto-accent-border); background: var(--koto-accent-bg); font-size: 12px;">
                     <button type="button" style="border: 0; background: transparent; cursor: pointer; color: var(--koto-accent-text); font-weight: 600;" @click="toggle">
-                      [自定义 #tool] {{ block.name }} · {{ expanded ? '收起' : '展开详情' }}
+                      [{{ isZh ? '自定义 #tool' : 'Custom #tool' }}] {{ block.name }} · {{ expanded ? (isZh ? '收起' : 'Hide') : (isZh ? '展开详情' : 'Details') }}
                     </button>
                     <pre v-if="expanded" style="margin: 6px 0 0; font-size: 11px;">{{ block.output || block.args }}</pre>
                   </div>
@@ -360,11 +439,15 @@ onBeforeUnmount(() => stopDemo())
                 :stream-blur-px="blurPx"
                 :stream-style="streamStyle"
                 :stream-cursor="showCursor && isFeeding"
+                :thinking-label="isZh ? '正在思考…' : 'Thinking…'"
+                :thought-label="isZh ? '思考过程' : 'Reasoning'"
+                :copy-label="isZh ? '复制' : 'Copy'"
+                :copied-label="isZh ? '已复制' : 'Copied'"
               >
                 <template v-if="customToolSlot" #tool="{ block, expanded, toggle }">
                   <div style="padding: 0.45rem 0.7rem; border-radius: 8px; border: 1px dashed var(--koto-accent-border); background: var(--koto-accent-bg); font-size: 12px;">
                     <button type="button" style="border: 0; background: transparent; cursor: pointer; color: var(--koto-accent-text); font-weight: 600;" @click="toggle">
-                      [自定义 #tool] {{ block.name }} · {{ expanded ? '收起' : '展开详情' }}
+                      [{{ isZh ? '自定义 #tool' : 'Custom #tool' }}] {{ block.name }} · {{ expanded ? (isZh ? '收起' : 'Hide') : (isZh ? '展开详情' : 'Details') }}
                     </button>
                     <pre v-if="expanded" style="margin: 6px 0 0; font-size: 11px;">{{ block.output || block.args }}</pre>
                   </div>

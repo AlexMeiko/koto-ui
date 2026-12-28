@@ -30,6 +30,7 @@ Maintain strict one-way dependency boundaries across entry points:
 
 - Keep the entire repository 100% domain-agnostic: never commit host-specific business logic, internal URLs/IPs, or proprietary terminology in source, tests, or docs.
 - Use granular, single-responsibility English Conventional Commits (`feat`, `fix`, `style`, `refactor`, `test`, `docs`, `chore`).
+- Every release MUST update `CHANGELOG.md`, `docs/changelog.md`, and `docs/zh/changelog.md` with clear user-facing notes (including any default behavior changes) before bumping `package.json` and tagging.
 - Before committing or tagging a release, verify all checks pass:
   - `pnpm test`
   - `pnpm run build` (`vue-tsc --noEmit && vite build && node scripts/copy-css.mjs`)

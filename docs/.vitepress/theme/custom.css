@@ -12,6 +12,108 @@
   --vp-c-brand-soft: rgba(96, 165, 250, 0.16);
 }
 
+/* 使用自定义右上角 EN / 中 滑动开关替代 VitePress 默认语言下拉菜单 */
+.VPNavBarTranslations,
+.VPNavScreenTranslations,
+.VPNavBarExtra .translations {
+  display: none !important;
+}
+
+.koto-lang-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 12px;
+  margin-left: 4px;
+}
+
+.koto-lang-switch-wrap::before {
+  content: '';
+  display: block;
+  width: 1px;
+  height: 24px;
+  margin-right: 12px;
+  background-color: var(--vp-c-divider);
+}
+
+.koto-lang-switch-wrap.is-block {
+  display: flex;
+  justify-content: flex-start;
+  padding: 14px 0 0;
+  margin: 12px 0 0;
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.koto-lang-switch-wrap.is-block::before {
+  display: none;
+}
+
+.koto-lang-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  width: 68px;
+  height: 26px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.koto-lang-switch:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.koto-lang-switch:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+.koto-lang-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  height: calc(100% - 4px);
+  border-radius: 999px;
+  background: var(--vp-c-bg);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark .koto-lang-switch-thumb {
+  background: var(--vp-c-bg-elv);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.koto-lang-switch.is-zh .koto-lang-switch-thumb {
+  transform: translateX(100%);
+}
+
+.koto-lang-switch-opt {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--vp-c-text-2);
+  transition: color 0.18s ease;
+}
+
+.koto-lang-switch-opt.is-active {
+  color: var(--vp-c-brand-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .koto-lang-switch-thumb {
+    transition: none;
+  }
+}
+
 .koto-demo-box {
   margin: 1rem 0 1.5rem;
   padding: 1.15rem;

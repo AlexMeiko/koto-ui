@@ -1,53 +1,55 @@
 # koto-ui
 
-> A modular, zero-invasion **Vue 3 + TypeScript** framework for Enterprise Workbenches, Rich Markdown Rendering, and AI Streaming Chat.
->
-> 面向企业后台与 AI 流式聊天的模块化 Vue 3 框架：**薄纯 TS 内核 + 原生 Vue 3 组合层 + 零 Tailwind 运行时依赖的可换皮组件**。
+<p>
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+> A modular, zero-invasion **Vue 3 + TypeScript** UI, Streaming Markdown, and AI Chat toolkit — thin headless TS core, CSS-variable skinnable components, and zero Tailwind runtime dependency.
 
 [![npm version](https://img.shields.io/npm/v/koto-ui.svg)](https://www.npmjs.com/package/koto-ui)
 [![CI](https://github.com/AlexMeiko/koto-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/AlexMeiko/koto-ui/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 
-## 设计理念
+## Why koto-ui?
 
-- **单包多入口，完美 Tree-shaking**：只需 `pnpm add koto-ui`，按需从 `koto-ui/core`、`koto-ui/chat`、`koto-ui/markdown`、`koto-ui/ui`、`koto-ui/theme`、`koto-ui/resolver` 导入。
-- **零样式入侵，适配任意宿主框架**：所有组件样式使用 `.koto-*` 作用域类与 `--koto-*` CSS 变量，**不依赖宿主安装 Tailwind**，**不注入全局 Reset**。无论是 **Element Plus + Sass** 的存量项目，还是全新的开源 Go OA 后台，都能无冲突接入。
-- **纯 TS 协议与算法底座**：HTTP/SSE 客户端、WS+SSE 自愈传输引擎、Agent 流式归约器、Shiki/KaTeX 渲染内核均零 Vue 依赖，单测毫秒级运行，天然作为 Go / Python / Node 后端的契约规范。
-- **Vue 3 标准三轨注册**：同时支持按需具名导入、`app.use(createKoto())` 全局插件注册、以及 `KotoResolver()` 配合 `unplugin-vue-components` 自动按需引入。
+- **Single package, subpath exports, clean tree-shaking**: install once with `pnpm add koto-ui` and import only what you need from `koto-ui/core`, `koto-ui/chat`, `koto-ui/markdown`, `koto-ui/ui`, `koto-ui/theme`, or `koto-ui/resolver`.
+- **Zero style invasion across any host**: every component uses flat `.koto-*` classes and `--koto-*` CSS custom properties — **no Tailwind runtime requirement** and **no forced global reset**. Drops cleanly into greenfield Vue 3 apps as well as existing **Element Plus + Sass** or **Tailwind v4** codebases.
+- **Headless TypeScript core**: HTTP/SSE client, WebSocket + SSE self-healing transport, Agent stream reducer, table sorting helpers, and incremental Markdown/KaTeX engines have **zero Vue dependency** and serve cleanly alongside Go, Python, or Node backends.
+- **Flexible Vue 3 adoption**: supports named imports, global `app.use(createKoto())`, and automatic on-demand imports via `KotoResolver()` with `unplugin-vue-components`.
 
 ---
 
-## 安装
+## Installation
 
 ```bash
 pnpm add koto-ui
 ```
 
-按你使用的子入口按需安装可选 peer 依赖：
-- 使用 `koto-ui/ui` 或 `koto-ui/chat`：`pnpm add lucide-vue-next`
-- 使用 `koto-ui/markdown`：`pnpm add markdown-it dompurify shiki katex`
+Install optional peer dependencies only for the subpaths you use:
+- `koto-ui/ui` or `koto-ui/chat`: `pnpm add lucide-vue-next`
+- `koto-ui/markdown`: `pnpm add markdown-it dompurify shiki katex`
 
 ---
 
-## 快速上手
+## Quick Start
 
-### 场景 A：新后台 / 开源 Go OA（开箱即用默认主题）
+### Scenario A: Greenfield Vue 3 App (Built-in Light & Dark Theme)
 
 ```ts
 import { createApp } from 'vue'
-import 'katex/dist/katex.min.css'   // 如使用数学公式
-import 'koto-ui/theme.css'          // 默认 Linear 风格明暗双主题变量
-import 'koto-ui/reset.css'          // 可选：独立应用基础 Reset
-import 'koto-ui/style.css'          // 全部作用域组件样式
+import 'katex/dist/katex.min.css'   // optional: when rendering math
+import 'koto-ui/theme.css'          // built-in light & dark --koto-* tokens
+import 'koto-ui/reset.css'          // optional: standalone base reset
+import 'koto-ui/style.css'          // scoped .koto-* component styles
 import { createKoto } from 'koto-ui'
 import App from './App.vue'
 
 createApp(App).use(createKoto({ prefix: 'Koto' })).mount('#app')
 ```
 
-### 场景 B：嵌入已有项目（如 Element Plus + Sass，不改原样式！）
+### Scenario B: Incremental Integration into Existing Apps (e.g. Element Plus / Tailwind)
 
-**不引入** `koto-ui/theme.css` 和 `koto-ui/reset.css`，仅引入 `koto-ui/style.css` 并将几个 `--koto-*` 变量桥接到宿主主题变量：
+Skip `koto-ui/theme.css` and `koto-ui/reset.css`. Import only `koto-ui/style.css` and bridge a handful of `--koto-*` tokens to your host theme:
 
 ```css
 /* styles/koto-bridge.css */
@@ -64,7 +66,7 @@ createApp(App).use(createKoto({ prefix: 'Koto' })).mount('#app')
 }
 ```
 
-配合 `unplugin-vue-components` 自动按需引入：
+Enable automatic on-demand imports with `unplugin-vue-components`:
 
 ```ts
 // vite.config.ts
@@ -80,9 +82,9 @@ export default {
 }
 ```
 
-模板中直接写 `<KotoChatAgentBlocks />`、`<KotoChatTimeline />`、`<KotoMarkdownView />`、`<KotoImageLightbox />` 即可！
+Use `<KotoSelect />`, `<KotoDataTable />`, `<KotoChatAgentBlocks />`, `<KotoMarkdownView />`, and more directly in templates.
 
-### 场景 C：纯逻辑复用（零 CSS，只用纯 TS 引擎）
+### Scenario C: Headless TypeScript Only (Zero CSS)
 
 ```ts
 import { createHttpClient, normalizePaginated } from 'koto-ui/core'
@@ -93,27 +95,38 @@ const api = createHttpClient({ baseUrl: '/api/v1', getToken: () => localStorage.
 
 ---
 
-## 子入口一览
+## Subpath Exports
 
-| 子入口 | 内容 | Vue 依赖 |
+| Subpath | Highlights | Vue Dependency |
 | :--- | :--- | :---: |
-| `koto-ui/core` | `createHttpClient`（REST + GET/POST SSE）、`normalizePaginated`（兼容 Go/DRF）、`toOrderingParam` / `parseOrderingParam` / `compareSortValues`、`createLatestRequestGuard`（含 `current()`）、格式化/HTML/chunk 自愈 | 零依赖 |
-| `koto-ui/chat` | `AgentStreamFrame` 契约、`reduceAgentStreamEvent`、`createChatTransport`（WS 心跳 + 自动 SSE 降级）、`useAgentStream`、`useFileDropUpload`、`createStickToBottomController`（`instant` + `pause/resume`）、`KotoChatAgentBlocks`、`KotoChatAvatar`、`KotoChatTimeline` | 内核纯 TS + 组件 Vue 3 |
-| `koto-ui/markdown` | 非阻塞增量流式引擎（`silk`/`wash`/`typewriter`/`none` + `300/480/660ms` 与自定义时长）、Shiki 按需 39 语言双主题、本地安全 KaTeX（含 LRU 缓存与光学溶解）、可插拔 Mermaid、`KotoMarkdownView` | 内核纯 TS + 组件 Vue 3 |
-| `koto-ui/ui` | 31 个作用域组件（含 `KotoSelect` / `KotoPopover` / `KotoInput` / `KotoTextarea` / `KotoLoadingOverlay` / `KotoDataTable` / `KotoSegmentedTabs` / `KotoProgressBar` / `KotoModal` / `KotoDrawer` / `KotoConfirmDialog` / `KotoImageLightbox` / `KotoFilterBar` / `KotoAppShell` 等）+ `useOverlayStack` / `useFloatingPosition` / `useKotoForm` / `useKotoUi`（`confirm`/`prompt`/`choose`） / `usePagedTable` / `useSplitPane` | Vue 3 |
-| `koto-ui/theme` | `useKotoTheme` / `createKotoTheme`（自动协同 `html.dark`、`data-theme` 与缩放比例） | Vue 3 |
-| `koto-ui/resolver` | `KotoResolver()`（适配 `unplugin-vue-components`） | 零依赖 |
+| `koto-ui/core` | `createHttpClient` (REST + GET/POST SSE), `normalizePaginated` (Go/DRF), `toOrderingParam` / `parseOrderingParam` / `compareSortValues`, `createLatestRequestGuard` (with `current()`), formatters, HTML & chunk recovery | None |
+| `koto-ui/chat` | `AgentStreamFrame` protocol, `reduceAgentStreamEvent`, `createChatTransport` (WS heartbeat + automatic SSE fallback), `useAgentStream`, `useFileDropUpload`, `createStickToBottomController` (`instant` + `pause`/`resume`), `KotoChatAgentBlocks`, `KotoChatAvatar`, `KotoChatTimeline` | Pure TS core + Vue 3 components |
+| `koto-ui/markdown` | Non-blocking incremental streaming engine (`silk` / `wash` / `typewriter` / `none` + `300`/`480`/`660ms` & custom durations), lazy 39-language dual-theme Shiki, local XSS-safe KaTeX (LRU cache & optical cross-dissolve), pluggable Mermaid, `KotoMarkdownView` | Pure TS core + Vue 3 component |
+| `koto-ui/ui` | 31 scoped components (`KotoSelect` single/multi/searchable/select-all, `KotoPopover`, `KotoInput`, `KotoTextarea`, `KotoLoadingOverlay`, `KotoDataTable`, `KotoSegmentedTabs`, `KotoProgressBar`, `KotoModal`, `KotoDrawer`, `KotoConfirmDialog`, `KotoImageLightbox`, `KotoFilterBar`, `KotoAppShell`, etc.) + `useOverlayStack`, `setKotoOverlayBaseZIndex`, `useFloatingPosition`, `useImeComposition`, `useKotoForm`, `useKotoUi` (`confirm`/`prompt`/`choose`), `usePagedTable`, `useSplitPane`, `useClipboard` | Vue 3 |
+| `koto-ui/theme` | `useKotoTheme` / `createKotoTheme` (syncs `html.dark`, `data-theme`, and UI zoom scale) | Vue 3 |
+| `koto-ui/resolver` | `KotoResolver()` for `unplugin-vue-components` | None |
 
 ---
 
-## 文档与开发
+## What's New in v0.5.0
 
-- [在线文档与交互演示站（GitHub Pages）](https://alexmeiko.github.io/koto-ui/)
-- [Agent 实时流式协议规范 & Go 后端实现参考](./docs/AGENT_STREAM_PROTOCOL.md)
-- 本地启动文档站：`pnpm run docs:dev`
-- 本地启动交互 Playground：`pnpm dev`
-- 运行单测：`pnpm test`
-- 构建发行包：`pnpm run build`
+- **`KotoSelect` keyword search & batch actions**: opt-in `searchable` (integrated borderless header, IME-safe via `useImeComposition`, multi-token matching across `label`/`searchText`/`group`, XSS-safe `highlightMatch`, custom `filterOption`, and `remote` + `@search` with selected-option caching) and multi-select `showSelectAll` (`top` / `bottom` placement, skipping disabled items, honoring `minSelected`).
+- **Visual & default refinements** *(note when upgrading from `0.4.x`)*:
+  - `dropdownWidth` now defaults to `'match'` (strict trigger width; pass `dropdown-width="auto"` for narrow triggers that should expand).
+  - `checkStyle` now defaults to `'check'` in `multiple` mode (with fixed right checkmark slot and 2px option gap) and `'none'` in single-select mode (hover-only, zero visual ambiguity).
+  - Sleek arrowless 6px theme-aware scrollbars for floating select/popover panels and fixed trigger tag ellipsis truncation.
+
+---
+
+## Documentation & Development
+
+- [Interactive Docs & Live Demos (GitHub Pages)](https://alexmeiko.github.io/koto-ui/) · [中文文档](https://alexmeiko.github.io/koto-ui/zh/)
+- [Changelog](./CHANGELOG.md)
+- [Agent Streaming Protocol & Go Reference](./docs/AGENT_STREAM_PROTOCOL.md)
+- Docs dev server: `pnpm run docs:dev`
+- Interactive playground: `pnpm dev`
+- Unit tests: `pnpm test`
+- Library build: `pnpm run build`
 
 ## License
 
