@@ -31,6 +31,30 @@ export interface UseFloatingPositionReturn {
   updatePosition: () => void
 }
 
+function resolveExplicitMaxHeightPx(
+  panelEl: HTMLElement,
+  raw: number | string | undefined,
+): number | null {
+  if (raw === undefined || raw === null || raw === '') return null
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  const trimmed = String(raw).trim()
+  const varMatch = /^var\(\s*(--[^,\s)]+)\s*(?:,\s*([^)]+))?\)$/.exec(trimmed)
+  if (varMatch) {
+    const computedVal =
+      typeof window !== 'undefined'
+        ? window.getComputedStyle(panelEl).getPropertyValue(varMatch[1]).trim()
+        : ''
+    const candidate = computedVal || (varMatch[2]?.trim() ?? '')
+    const parsed = Number.parseFloat(candidate)
+    return candidate.endsWith('px') && Number.isFinite(parsed) ? parsed : null
+  }
+  if (trimmed.endsWith('px')) {
+    const parsed = Number.parseFloat(trimmed)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
 /**
  * 零外部依赖的 Teleport 浮层定位引擎（供 KotoPopover、KotoSelect 及宿主自定义浮层共用）：
  * - 基于 fixed 坐标自动处理视口上下翻转与左右防裁切；
@@ -89,16 +113,29 @@ export function useFloatingPosition(
       panelRect && panelRect.width > 0 ? panelRect.width : (panelEl?.offsetWidth || rect.width)
     const panelHeight =
       panelRect && panelRect.height > 0 ? panelRect.height : (panelEl?.offsetHeight || 0)
-    // 若面板正命中上一帧 sideSpace 钳制且内部存在纵向溢出，还原自然高度参与翻转判定
+    const explicitMaxHeight = getMaxHeight()
+    const explicitMaxPx = panelEl ? resolveExplicitMaxHeightPx(panelEl, explicitMaxHeight) : null
+    // 若面板高度受限于 sideSpace（或低于显式 maxHeight）且自身/内部滚动区存在纵向溢出，还原自然高度参与翻转判定（上限不超过显式 maxHeight 防临界抖动）
     let flipMeasureHeight = panelHeight
-    if (
-      panelEl
-      && lastClampedSideHeight !== null
-      && panelHeight >= lastClampedSideHeight - 2
-      && panelEl.scrollHeight > panelEl.clientHeight + 1
-    ) {
-      const chromeY = Math.max(0, panelEl.offsetHeight - panelEl.clientHeight)
-      flipMeasureHeight = Math.max(panelHeight, panelEl.scrollHeight + chromeY)
+    const isConstrainedBelowCap =
+      explicitMaxPx !== null
+        ? panelHeight < explicitMaxPx - 0.5
+        : lastClampedSideHeight !== null && panelHeight >= lastClampedSideHeight - 0.5
+    if (panelEl && isConstrainedBelowCap) {
+      let overflowY = Math.max(0, panelEl.scrollHeight - panelEl.clientHeight)
+      if (overflowY <= 1) {
+        const innerScroll = panelEl.querySelector<HTMLElement>('[data-koto-floating-scroll]')
+        if (innerScroll) {
+          overflowY = Math.max(0, innerScroll.scrollHeight - innerScroll.clientHeight)
+        }
+      }
+      if (overflowY > 1) {
+        const expanded = panelHeight + overflowY
+        flipMeasureHeight = Math.max(
+          panelHeight,
+          explicitMaxPx !== null ? Math.min(expanded, explicitMaxPx) : expanded,
+        )
+      }
     }
 
     const explicitWidth = getWidth()
@@ -163,7 +200,6 @@ export function useFloatingPosition(
 
     actualPlacement.value = `${side}-${align}` as KotoFloatingPlacement
 
-    const explicitMaxHeight = getMaxHeight()
     const maxHeightCss =
       explicitMaxHeight !== undefined && explicitMaxHeight !== null && explicitMaxHeight !== ''
         ? `min(${typeof explicitMaxHeight === 'number' ? `${explicitMaxHeight}px` : explicitMaxHeight}, ${clampedMaxHeight}px)`

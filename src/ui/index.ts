@@ -125,7 +125,12 @@ export type { LightboxImageItem } from './components/KotoImageLightbox.vue'
 export type { KotoBadgeTone } from './components/KotoBadge.vue'
 export type { KotoTabOption } from './components/KotoSegmentedTabs.vue'
 export { KOTO_LOADING_OVERLAY_KEY } from './components/KotoLoadingOverlay.vue'
-export type { KotoSelectChangeOption, KotoSelectCheckStyle, KotoSelectOption } from './components/KotoSelect.vue'
+export type {
+  KotoSelectActionsPlacement,
+  KotoSelectChangeOption,
+  KotoSelectCheckStyle,
+  KotoSelectOption,
+} from './components/KotoSelect.vue'
 export type { KotoTextareaAutosizeConfig } from './components/KotoTextarea.vue'
 export type {
   KotoSortOrder,
