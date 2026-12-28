@@ -826,7 +826,7 @@ describe('koto-ui/ui & plugin registration', () => {
     Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true })
   })
 
-  it('supports KotoSelect generic slots, groups, clearable, keyboard nav, narrow trigger auto-width, and nested Modal layering (REQ-01)', async () => {
+  it('supports KotoSelect generic slots, groups, clearable, keyboard nav, match-width default, and nested Modal layering (REQ-01)', async () => {
     interface RoleOption extends KotoSelectOption<string> {
       badge: string
     }
@@ -861,14 +861,19 @@ describe('koto-ui/ui & plugin registration', () => {
     const combobox = document.body.querySelector('[role="combobox"]') as HTMLButtonElement
     expect(combobox.getAttribute('aria-expanded')).toBe('false')
 
-    // Open with ArrowDown -> dropdown z-index > modal z-index, grouped headers rendered, auto-width class applied
+    // Open with ArrowDown -> dropdown z-index > modal z-index, grouped headers rendered, match-width default (no auto-width class)
     combobox.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     await flushPromises()
 
     const modalBackdrop = document.body.querySelector('.koto-overlay-backdrop') as HTMLElement
     const dropdown = document.body.querySelector('.koto-select-dropdown') as HTMLElement
     expect(dropdown).not.toBeNull()
-    expect(dropdown.classList.contains('is-auto-width')).toBe(true)
+    expect(dropdown.classList.contains('is-auto-width')).toBe(false)
+    // Single-select defaults to checkStyle='none' (minimal: no blue is-selected class, no checkmark)
+    const firstOpt = dropdown.querySelector('[role="option"]') as HTMLElement
+    expect(firstOpt.getAttribute('aria-selected')).toBe('true')
+    expect(firstOpt.classList.contains('is-selected')).toBe(false)
+    expect(dropdown.querySelector('.koto-select-check')).toBeNull()
     expect(Number(dropdown.style.zIndex)).toBeGreaterThan(Number(modalBackdrop.style.zIndex))
     expect(dropdown.querySelectorAll('.koto-select-group-label')).toHaveLength(2)
 
@@ -1387,28 +1392,387 @@ describe('koto-ui/ui & plugin registration', () => {
     expect(minW.emitted('update:modelValue')).toBeUndefined()
     minW.unmount()
 
-    // checkStyle presets: 'checkbox' | 'check' | 'check-muted'
+    // checkStyle defaults: multiple defaults to 'check' with reserved check slot; presets 'none' | 'check' | 'check-muted' | 'checkbox' all work
     const styleW = mount(KotoSelect, {
       attachTo: document.body,
       props: {
         modelValue: ['doing'],
         multiple: true,
-        checkStyle: 'check-muted',
-        options: [{ label: '处理中', value: 'doing' }],
+        dropdownWidth: 'auto',
+        options: [
+          { label: '待处理', value: 'todo' },
+          { label: '处理中', value: 'doing' },
+        ],
       },
     })
     await styleW.get('[role="combobox"]').trigger('click')
     await nextTick()
+    expect(document.body.querySelector('.koto-select-dropdown')?.classList.contains('is-auto-width')).toBe(true)
     expect(document.body.querySelector('.koto-select-checkbox')).toBeNull()
-    expect(document.body.querySelector('.koto-select-check--muted')).not.toBeNull()
-    await styleW.setProps({ checkStyle: 'check' })
-    await nextTick()
     expect(document.body.querySelector('.koto-select-check')).not.toBeNull()
-    expect(document.body.querySelector('.koto-select-check--muted')).toBeNull()
+    // Fixed check slot rendered on BOTH unselected and selected rows so long text never wobbles
+    expect(document.body.querySelectorAll('.koto-select-check-slot')).toHaveLength(2)
+    await styleW.setProps({ checkStyle: 'check-muted' })
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-check--muted')).not.toBeNull()
     await styleW.setProps({ checkStyle: 'checkbox' })
     await nextTick()
     expect(document.body.querySelector('.koto-select-checkbox.is-checked')).not.toBeNull()
+    await styleW.setProps({ checkStyle: 'none' })
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-option.is-selected')).toBeNull()
+    expect(document.body.querySelector('.koto-select-check-slot')).toBeNull()
     styleW.unmount()
+  })
+
+  it('supports searchable filtering, IME protection, highlighting, showSelectAll actions, and remote search in KotoSelect', async () => {
+    const searchEvents: string[] = []
+    const changeEvents: Array<{ val: string[]; labels: string[] }> = []
+    const selected = ref<string[]>(['modal'])
+    const options = [
+      { label: '弹窗容器 Modal', value: 'modal', group: '基础交互', searchText: 'tanchuang dialog' },
+      { label: '抽屉面板 Drawer', value: 'drawer', group: '基础交互', searchText: 'chouti side' },
+      { label: '数据表格 DataTable', value: 'table', group: '数据展示', searchText: 'biaoge sort' },
+      { label: '旧版禁用项', value: 'legacy', group: '其他', searchText: 'disabled', disabled: true },
+    ] as const
+
+    const Host = defineComponent({
+      components: { KotoModal, KotoSelect },
+      setup() {
+        const modalOpen = ref(true)
+        const placement = ref<'top' | 'bottom'>('top')
+        return { modalOpen, placement, selected, options, searchEvents, changeEvents }
+      },
+      template: `
+        <KotoModal :open="modalOpen" title="外层弹窗" @close="modalOpen = false">
+          <KotoSelect
+            v-model="selected"
+            multiple
+            searchable
+            show-select-all
+            :select-all-placement="placement"
+            :options="options"
+            search-placeholder="搜索组件…"
+            no-match-text="找不到组件"
+            @search="(q) => searchEvents.push(q)"
+            @change="(v, opts) => changeEvents.push({ val: [...v], labels: opts.map((o) => o.label) })"
+          />
+        </KotoModal>
+      `,
+    })
+
+    const w = mount(Host, { attachTo: document.body })
+    await flushPromises()
+    const combo = document.body.querySelector('[role="combobox"]') as HTMLButtonElement
+    combo.click()
+    await flushPromises()
+
+    const searchInput = document.body.querySelector('.koto-select-search-input') as HTMLInputElement
+    expect(searchInput).not.toBeNull()
+    expect(document.activeElement).toBe(searchInput)
+    expect(document.body.querySelector('.koto-select-actions--top')).not.toBeNull()
+    expect(document.body.querySelector('.koto-select-action-count')?.textContent).toContain('已选 1')
+
+    // 1. IME composition does NOT filter or close on Esc while composing
+    searchInput.dispatchEvent(new CompositionEvent('compositionstart'))
+    searchInput.value = 'chouti'
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(searchEvents).toEqual([])
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(4)
+
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-dropdown')).not.toBeNull()
+
+    // Commit '抽屉' -> filters to 1 match, hides empty groups, highlights matched segment without v-html
+    searchInput.value = '抽屉'
+    searchInput.dispatchEvent(new CompositionEvent('compositionend'))
+    searchInput.dispatchEvent(new Event('input', { bubbles: true })) // trailing Safari input deduplicated
+    await nextTick()
+    expect(searchEvents).toEqual(['抽屉'])
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(1)
+    expect(document.body.querySelectorAll('.koto-select-group-label')).toHaveLength(1)
+    expect(document.body.querySelector('.koto-select-highlight')?.textContent).toBe('抽屉')
+
+    // 2. Pressing Enter toggles highlighted match WITHOUT losing out-of-filter selected 'modal'
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    expect(selected.value).toEqual(['modal', 'drawer'])
+    expect(changeEvents.at(-1)).toEqual({
+      val: ['modal', 'drawer'],
+      labels: ['弹窗容器 Modal', '抽屉面板 Drawer'],
+    })
+    expect(document.body.querySelector('.koto-select-dropdown')).not.toBeNull()
+
+    // 3. First Escape clears search query ONLY (keeps dropdown & outer modal open); second Escape closes dropdown ONLY
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(searchInput.value).toBe('')
+    expect(searchEvents.at(-1)).toBe('')
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(4)
+    expect(w.vm.modalOpen).toBe(true)
+
+    // 4. Multi-token search via searchText + group; noMatchText when nothing matches
+    searchInput.value = '数据 biaoge'
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(1)
+    expect(document.body.querySelector('[role="option"]')?.textContent).toContain('数据表格 DataTable')
+
+    // Select-all on filtered subset adds 'table' while preserving previously selected ['modal', 'drawer']
+    const toggleAllBtn = document.body.querySelector('.koto-select-action-btn') as HTMLButtonElement
+    toggleAllBtn.click()
+    await nextTick()
+    expect(selected.value).toEqual(['modal', 'drawer', 'table'])
+
+    // Clicking toggle-all again deselects ONLY the filtered subset ('table'), preserving ['modal', 'drawer']
+    toggleAllBtn.click()
+    await nextTick()
+    expect(selected.value).toEqual(['modal', 'drawer'])
+
+    // No match displays noMatchText
+    searchInput.value = '不存在的关键词'
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-empty')?.textContent?.trim()).toBe('找不到组件')
+
+    // Clear query button resets to all options, then Select All skips disabled 'legacy'
+    ;(document.body.querySelector('.koto-select-search-clear') as HTMLButtonElement).click()
+    await nextTick()
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(4)
+    ;(document.body.querySelector('.koto-select-action-btn') as HTMLButtonElement).click()
+    await nextTick()
+    expect(selected.value).toEqual(['modal', 'drawer', 'table'])
+    expect(selected.value).not.toContain('legacy')
+
+    // Switch actions placement to bottom & test Clear button in actions bar
+    w.vm.placement = 'bottom'
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-actions--bottom')).not.toBeNull()
+    expect(document.body.querySelector('.koto-select-actions--top')).toBeNull()
+    ;(document.body.querySelector('.koto-select-action-btn.is-muted') as HTMLButtonElement).click()
+    await nextTick()
+    expect(selected.value).toEqual([])
+
+    // Tab from search input keeps panel open for action buttons; Shift+Tab at panel start restores focus to combobox & closes
+    searchInput.focus()
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-dropdown')).not.toBeNull()
+    searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }))
+    expect(document.activeElement).toBe(combo)
+    await nextTick()
+    expect(document.body.querySelector('.koto-select-dropdown')).toBeNull()
+    expect(w.vm.modalOpen).toBe(true)
+    w.unmount()
+
+    // 5. Remote mode: retains selected labels/options across dynamic options replacement, updates activeIndex on async load,
+    //    and honors minSelected in actions bar
+    const remoteQueries: string[] = []
+    const remoteChanges: Array<{ val: string[]; labels: string[] }> = []
+    let remoteCleared = 0
+    const remoteVal = ref<string[]>(['u1'])
+    const remoteOpts = ref<Array<{ label: string; value: string; disabled?: boolean }>>([
+      { label: 'Alice', value: 'u1' },
+      { label: 'Bob', value: 'u2' },
+    ])
+    const remoteW = mount(
+      defineComponent({
+        components: { KotoSelect },
+        setup: () => ({ remoteVal, remoteOpts, remoteQueries, remoteChanges, onClear: () => { remoteCleared += 1 } }),
+        template: `
+          <KotoSelect
+            v-model="remoteVal"
+            multiple
+            searchable
+            remote
+            show-select-all
+            :min-selected="1"
+            :options="remoteOpts"
+            @search="(q) => remoteQueries.push(q)"
+            @change="(v, opts) => remoteChanges.push({ val: [...v], labels: opts.map((o) => o.label) })"
+            @clear="onClear"
+          />
+        `,
+      }),
+      { attachTo: document.body },
+    )
+    expect(remoteW.get('.koto-select-tag').text()).toBe('Alice')
+    await remoteW.get('[role="combobox"]').trigger('click')
+    await flushPromises()
+    const rInput = document.body.querySelector('.koto-select-search-input') as HTMLInputElement
+    rInput.value = 'charlie'
+    rInput.dispatchEvent(new Event('input', { bubbles: true }))
+    remoteOpts.value = []
+    await nextTick()
+    expect(remoteQueries).toEqual(['charlie'])
+    // Trigger STILL displays cached 'Alice' even though remote options are currently empty
+    expect(remoteW.get('.koto-select-tag').text()).toBe('Alice')
+
+    // Async results arrive with disabled item first, enabled 'Charlie' second -> activeIndex skips disabled to Charlie
+    remoteOpts.value = [
+      { label: 'Disabled One', value: 'u0', disabled: true },
+      { label: 'Charlie', value: 'u3' },
+    ]
+    await nextTick()
+    rInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    expect(remoteVal.value).toEqual(['u1', 'u3'])
+    expect(remoteChanges.at(-1)).toEqual({ val: ['u1', 'u3'], labels: ['Alice', 'Charlie'] })
+    expect(remoteW.get('.koto-select-tag').text()).toBe('Alice')
+    expect(remoteW.get('.koto-select-tag-more').text()).toBe('+1')
+
+    // Clear button disabled when minSelected > 0; deselecting filtered subset keeps Alice (>= minSelected)
+    const rClear = document.body.querySelector('.koto-select-action-btn.is-muted') as HTMLButtonElement
+    expect(rClear.disabled).toBe(true)
+    const rToggleAll = document.body.querySelector('.koto-select-action-btn') as HTMLButtonElement
+    rToggleAll.click()
+    await nextTick()
+    expect(remoteVal.value).toEqual(['u1'])
+    // Closing dropdown resets non-empty search query and notifies remote consumer with ''
+    await remoteW.get('[role="combobox"]').trigger('click')
+    await nextTick()
+    expect(remoteQueries).toEqual(['charlie', ''])
+    expect(remoteCleared).toBe(0)
+    remoteW.unmount()
+
+    // Single-select remote: selecting an item when @search('') synchronously resets options to defaults keeps label visible
+    const defaultRemoteOpts = [{ label: 'Alice', value: 'u1' }]
+    const singleRemoteVal = ref<string | null>(null)
+    const singleRemoteOpts = ref(defaultRemoteOpts)
+    const singleRemoteW = mount(
+      defineComponent({
+        components: { KotoSelect },
+        setup: () => ({
+          singleRemoteVal,
+          singleRemoteOpts,
+          onSearch: (q: string) => {
+            singleRemoteOpts.value = q.trim()
+              ? [{ label: 'Charlie', value: 'u3' }]
+              : defaultRemoteOpts
+          },
+        }),
+        template: `
+          <KotoSelect
+            v-model="singleRemoteVal"
+            searchable
+            remote
+            :options="singleRemoteOpts"
+            placeholder="请选择"
+            @search="onSearch"
+          />
+        `,
+      }),
+      { attachTo: document.body },
+    )
+    await singleRemoteW.get('[role="combobox"]').trigger('click')
+    await flushPromises()
+    const srInput = document.body.querySelector('.koto-select-search-input') as HTMLInputElement
+    srInput.value = 'charlie'
+    srInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    ;(document.body.querySelector('[role="option"]') as HTMLElement).click()
+    await flushPromises()
+    expect(singleRemoteVal.value).toBe('u3')
+    expect(singleRemoteW.get('.koto-select-value').text()).toBe('Charlie')
+    singleRemoteW.unmount()
+
+    // 6. Custom filterOption, highlightMatch=false, and @clear emission from actions bar
+    const customVal = ref<string[]>(['k1'])
+    let customCleared = 0
+    const customW = mount(
+      defineComponent({
+        components: { KotoSelect },
+        setup: () => ({
+          customVal,
+          opts: [
+            { label: 'Alpha Item', value: 'k1', code: 'X-01' },
+            { label: 'Beta Item', value: 'k2', code: 'X-02' },
+          ] as const,
+          filterFn: (opt: { code: string }, q: string) => opt.code.toLowerCase().includes(q.trim().toLowerCase()),
+          onClear: () => { customCleared += 1 },
+        }),
+        template: `
+          <KotoSelect
+            v-model="customVal"
+            multiple
+            searchable
+            show-select-all
+            :highlight-match="false"
+            :filter-option="filterFn"
+            :options="opts"
+            @clear="onClear"
+          />
+        `,
+      }),
+      { attachTo: document.body },
+    )
+    await customW.get('[role="combobox"]').trigger('click')
+    await flushPromises()
+    const cInput = document.body.querySelector('.koto-select-search-input') as HTMLInputElement
+    cInput.value = 'x-02'
+    cInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(document.body.querySelectorAll('[role="option"]')).toHaveLength(1)
+    expect(document.body.querySelector('[role="option"]')?.textContent?.trim()).toBe('Beta Item')
+    expect(document.body.querySelector('.koto-select-highlight')).toBeNull()
+    ;(document.body.querySelector('.koto-select-action-btn.is-muted') as HTMLButtonElement).click()
+    await nextTick()
+    expect(customVal.value).toEqual([])
+    expect(customCleared).toBe(1)
+    customW.unmount()
+
+    // 7. useFloatingPosition inner [data-koto-floating-scroll] overflow flip restoration & zero boundary oscillation
+    const origInnerHeight = window.innerHeight
+    Object.defineProperty(window, 'innerHeight', { value: 600, configurable: true })
+    const floatOpen = ref(true)
+    const tEl = document.createElement('div')
+    const pEl = document.createElement('div')
+    const innerList = document.createElement('div')
+    innerList.setAttribute('data-koto-floating-scroll', '')
+    pEl.appendChild(innerList)
+    document.body.append(tEl, pEl)
+
+    let triggerBottom = 460
+    tEl.getBoundingClientRect = () =>
+      ({ top: triggerBottom - 34, bottom: triggerBottom, left: 40, right: 240, width: 200, height: 34, x: 40, y: triggerBottom - 34, toJSON: () => ({}) }) as DOMRect
+    let panelH = 128
+    pEl.getBoundingClientRect = () =>
+      ({ top: 0, bottom: panelH, left: 40, right: 240, width: 200, height: panelH, x: 40, y: 0, toJSON: () => ({}) }) as DOMRect
+    Object.defineProperty(pEl, 'clientHeight', { get: () => panelH, configurable: true })
+    Object.defineProperty(pEl, 'scrollHeight', { get: () => panelH, configurable: true })
+    Object.defineProperty(innerList, 'clientHeight', { get: () => panelH - 34, configurable: true })
+    Object.defineProperty(innerList, 'scrollHeight', { get: () => 420, configurable: true })
+
+    const FloatHost = defineComponent({
+      setup() {
+        const res = useFloatingPosition(ref(tEl), ref(pEl), floatOpen, {
+          placement: 'bottom-start',
+          offset: 4,
+          maxHeight: 'var(--koto-select-max-height, 260px)',
+        })
+        return { ...res }
+      },
+      template: '<div />',
+    })
+    const fw = mount(FloatHost)
+    await nextTick()
+    // spaceBelow = 600 - 460 - 4 - 8 = 128 (< 260), spaceAbove = 426 - 12 = 414 -> flips to top!
+    fw.vm.updatePosition()
+    expect(fw.vm.actualPlacement).toBe('top-start')
+
+    // At boundary spaceBelow = 260 (exact explicit maxHeight = 260) and spaceAbove = 282: stays stably at bottom-start without flip-flop!
+    triggerBottom = 328
+    panelH = 260
+    fw.vm.updatePosition()
+    expect(fw.vm.actualPlacement).toBe('bottom-start')
+    fw.vm.updatePosition()
+    expect(fw.vm.actualPlacement).toBe('bottom-start')
+    fw.unmount()
+    tEl.remove()
+    pEl.remove()
+    Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true })
   })
 
   it('guards useKotoForm async validate() against concurrent field invalidation and removed-rule stale errors', async () => {
